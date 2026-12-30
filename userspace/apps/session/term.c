@@ -259,10 +259,26 @@ static void cmd_airlink(Term *t, int argc, char **argv) {
         }
         char ip[32]; ip_to_str(addr, ip, sizeof(ip));
         t_printf(t, "update: network OK (github.com -> %s)\n", ip);
-        t_printf(t, "update: download the latest ISO from:\n");
-        t_printf(t, "  https://github.com/airlinklabs/airlinkos/releases\n");
-        t_printf(t, "update: flash it with 'install' instructions, then reboot\n");
-        t_printf(t, "update: this live system cannot self-update in place yet\n");
+        t_printf(t, "update: downloading latest kernel from GitHub...\n");
+        /* download the kernel ELF from the release URL */
+        static uint8_t dlbuf[2 * 1024 * 1024]; /* 2MB buffer */
+        int n = net_http_get("http://github.com/airlinklabs/airlinkos/releases/latest/download/airlinkos.elf", dlbuf, sizeof(dlbuf));
+        if (n <= 0) {
+            t_printf(t, "update: download failed (got %d bytes)\n", n);
+            t_printf(t, "update: check network or try again later\n");
+            return;
+        }
+        t_printf(t, "update: downloaded %d bytes\n", n);
+        t_printf(t, "update: saving to disk...\n");
+        if (diskfs_is_mounted()) {
+            kfs_write("/boot/airlinkos.elf", dlbuf, (uint32_t)n);
+            t_printf(t, "update: saved to /boot/airlinkos.elf\n");
+        } else {
+            t_printf(t, "update: disk not mounted, cannot save\n");
+            return;
+        }
+        t_printf(t, "update: update complete. Reboot to apply.\n");
+        t_printf(t, "update: type 'reboot' to restart now\n");
         return;
     }
     if (!strcmp(sub, "help")) {

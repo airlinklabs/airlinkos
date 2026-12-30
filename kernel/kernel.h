@@ -161,6 +161,12 @@ extern int net_dhcp_state; /* 0 none, 1 discovering, 2 bound */
 int net_dhcp_start(void);
 int net_ping(uint32_t ip_be, int seq, int timeout_ms);
 int net_dns_resolve(const char *name, uint32_t *ip_out);
+int tcp_connect(uint32_t ip, uint16_t port);
+int tcp_send_data(const void *data, int len);
+int tcp_recv_data(void *buf, int max, int timeout_ms);
+void tcp_close_conn(void);
+int tcp_is_connected(void);
+int net_http_get(const char *url, void *buf, int maxsize);
 void ip_to_str(uint32_t ip, char *buf, int n);
 void net_mac_str(char *out18);
 uint32_t ip_parse(const char *s);
