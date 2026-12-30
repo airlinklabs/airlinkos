@@ -241,7 +241,7 @@ static int ip_send(uint32_t dst_ip, uint8_t proto, const void *payload, int len)
     uint8_t *ip = pkt;
     memset(ip, 0, 20);
     ip[0] = 0x45; ip[1] = 0; ip[2] = (uint8_t)((20 + len) >> 8); ip[3] = (uint8_t)((20 + len) & 0xFF);
-    ip[4] = 0; ip[5] = (uint8_t)(ktime_ms() & 0xFF); ip[6] = 0x40; ip[7] = 64; ip[8] = 64; /* TTL */
+    ip[4] = 0; ip[5] = (uint8_t)(ktime_ms() & 0xFF); ip[6] = 0x40; ip[7] = 0; ip[8] = 64; /* TTL */
     ip[9] = proto;
     ip[12] = (uint8_t)(net_ip >> 24); ip[13] = (uint8_t)(net_ip >> 16); ip[14] = (uint8_t)(net_ip >> 8); ip[15] = (uint8_t)net_ip;
     ip[16] = (uint8_t)(dst_ip >> 24); ip[17] = (uint8_t)(dst_ip >> 16); ip[18] = (uint8_t)(dst_ip >> 8); ip[19] = (uint8_t)dst_ip;
