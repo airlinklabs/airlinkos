@@ -195,6 +195,7 @@ uint64_t get_ticks(void) { return g_ticks; } /* 100 Hz */
 uint64_t ktime_ms(void) { return g_ticks * 10; }
 uint64_t ktime_unix(void) { return g_boot_unix + g_ticks / 100; }
 void ktime_sleep_ms(uint32_t ms) {
+    if (kthread_active()) { kthread_sleep_ms(ms); return; }
     uint64_t target = g_ticks + (ms + 9) / 10;
     while (g_ticks < target) hlt();
 }

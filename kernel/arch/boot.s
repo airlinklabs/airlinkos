@@ -229,6 +229,25 @@ isr_common:
     add $16, %rsp
     iretq
 
+/* cooperative thread context switch: thread_switch(uint64_t *old_rsp, uint64_t new_rsp) */
+.global thread_switch
+thread_switch:
+    push %rbp
+    push %rbx
+    push %r12
+    push %r13
+    push %r14
+    push %r15
+    mov %rsp, (%rdi)
+    mov %rsi, %rsp
+    pop %r15
+    pop %r14
+    pop %r13
+    pop %r12
+    pop %rbx
+    pop %rbp
+    ret
+
 /* syscall-less user land entry is not used; all code runs in ring 0 */
 .global gdt64_load
 gdt64_load:

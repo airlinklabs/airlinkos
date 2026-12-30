@@ -11,7 +11,7 @@ CFLAGS="-std=gnu11 -O2 -g -ffreestanding -fno-stack-protector -fno-pic -fno-pie 
 
 OBJS=""
 mkdir -p "$OUT/obj"
-for f in kernel/ata.c kernel/cpu.c kernel/diskfs.c kernel/linux_compat.c kernel/fb.c kernel/fs.c kernel/hda.c kernel/lib.c kernel/main.c kernel/net.c kernel/pci.c kernel/ps2.c klibc/klibc.c userspace/lib/gfx.c userspace/lib/input.c userspace/lib/util.c userspace/apps/dm/main.c userspace/apps/session/main.c userspace/apps/session/term.c userspace/apps/session/files.c userspace/apps/session/settings.c userspace/apps/browser/main.c userspace/apps/hello/main.c; do
+for f in kernel/ata.c kernel/cpu.c kernel/diskfs.c kernel/linux_compat.c kernel/fb.c kernel/fs.c kernel/hda.c kernel/lib.c kernel/main.c kernel/net.c kernel/pci.c kernel/ps2.c kernel/thread.c klibc/klibc.c userspace/lib/gfx.c userspace/lib/input.c userspace/lib/util.c userspace/apps/dm/main.c userspace/apps/session/main.c userspace/apps/session/term.c userspace/apps/session/files.c userspace/apps/session/settings.c userspace/apps/browser/main.c userspace/apps/hello/main.c; do
   o="$OUT/obj/$(echo $f | tr '/' '_').o"
   if ! gcc $CFLAGS -c "$f" -o "$o"; then echo "COMPILE FAILED: $f"; FAIL=1; fi
   OBJS="$OBJS $o"

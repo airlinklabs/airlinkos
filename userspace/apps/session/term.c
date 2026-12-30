@@ -231,8 +231,10 @@ static void cmd_ps(Term *t) {
     t_printf(t, "  PID  COMMAND\n");
     t_printf(t, "    1  airlink-kernel\n");
     t_printf(t, "    2  display-manager\n");
-    t_printf(t, "    3  desktop-session (%s)\n", kget_user());
-    t_printf(t, "(single-task kernel: the desktop programs run inside kernel space)\n");
+    char buf[512];
+    kthread_status(buf, sizeof(buf));
+    t_printf(t, "%s", buf);
+    t_printf(t, "(cooperative threads: the desktop and background commands share the CPU)\n");
 }
 
 /* ---------------- airlink (updates / info) ---------------- */
@@ -261,11 +263,13 @@ static void cmd_airlink(Term *t, int argc, char **argv) {
         t_printf(t, "update: network OK (github.com -> %s)\n", ip);
         t_printf(t, "update: downloading latest kernel from GitHub...\n");
         /* download the kernel ELF from the release URL */
-        static uint8_t dlbuf[2 * 1024 * 1024]; /* 2MB buffer */
-        int n = net_http_get("http://github.com/airlinklabs/airlinkos/releases/latest/download/airlinkos.elf", dlbuf, sizeof(dlbuf));
+        uint8_t *dlbuf = (uint8_t *)malloc(2 * 1024 * 1024); /* 2MB buffer */
+        if (!dlbuf) { t_printf(t, "update: out of memory\n"); return; }
+        int n = net_http_get("http://github.com/airlinklabs/airlinkos/releases/latest/download/airlinkos.elf", dlbuf, 2 * 1024 * 1024);
         if (n <= 0) {
             t_printf(t, "update: download failed (got %d bytes)\n", n);
             t_printf(t, "update: check network or try again later\n");
+            free(dlbuf);
             return;
         }
         t_printf(t, "update: downloaded %d bytes\n", n);
@@ -275,8 +279,10 @@ static void cmd_airlink(Term *t, int argc, char **argv) {
             t_printf(t, "update: saved to /boot/airlinkos.elf\n");
         } else {
             t_printf(t, "update: disk not mounted, cannot save\n");
+            free(dlbuf);
             return;
         }
+        free(dlbuf);
         t_printf(t, "update: update complete. Reboot to apply.\n");
         t_printf(t, "update: type 'reboot' to restart now\n");
         return;
@@ -332,9 +338,10 @@ static void cmd_app(Term *t, int argc, char **argv) {
         t_printf(t, "Downloading app from %s ...\n", url);
         if (!net_present) { t_printf(t, "app install: no network device\n"); return; }
         if (net_dhcp_state != 2 || !net_ip) { t_printf(t, "app install: network not ready\n"); return; }
-        static uint8_t dlbuf[1024 * 1024];
-        int n = net_http_get(url, dlbuf, sizeof(dlbuf));
-        if (n <= 0) { t_printf(t, "app install: download failed (%d)\n", n); return; }
+        uint8_t *dlbuf = (uint8_t *)malloc(1024 * 1024);
+        if (!dlbuf) { t_printf(t, "app install: out of memory\n"); return; }
+        int n = net_http_get(url, dlbuf, 1024 * 1024);
+        if (n <= 0) { t_printf(t, "app install: download failed (%d)\n", n); free(dlbuf); return; }
         /* derive filename from URL */
         char name[64] = "app.elf";
         const char *slash = strrchr(url, '/');
@@ -347,6 +354,7 @@ static void cmd_app(Term *t, int argc, char **argv) {
         } else {
             t_printf(t, "app install: failed to save file\n");
         }
+        free(dlbuf);
         return;
     }
     if (!strcmp(sub, "remove") || !strcmp(sub, "uninstall")) {
@@ -547,6 +555,56 @@ static void execute(Term *t, const char *line) {
     t->scroll = 0;
 }
 
+/* ---------------- background command threads ---------------- */
+static int bg_jobs = 0;
+typedef struct { Term *t; char line[512]; } TermBgJob;
+static void term_bg_thread(void *p) {
+    TermBgJob *j = (TermBgJob *)p;
+    execute(j->t, j->line);
+    t_printf(j->t, "[background] done: %s\n", j->line);
+    bg_jobs--;
+    free(j);
+}
+static int cmd_wants_background(const char *line) {
+    const char *p = line;
+    while (*p == ' ' || *p == '\t') p++;
+    if (!strncmp(p, "ping", 4) && (p[4] == 0 || p[4] == ' ' || p[4] == '\t')) return 1;
+    if (!strncmp(p, "play", 4) && (p[4] == 0 || p[4] == ' ' || p[4] == '\t')) return 1;
+    if (!strncmp(p, "audio", 5) && strstr(p, "test")) return 1;
+    if (!strncmp(p, "airlink", 7) && strstr(p, "update")) return 1;
+    if (!strncmp(p, "app", 3) && strstr(p, "install")) return 1;
+    return 0;
+}
+static void term_launch_line(Term *t, const char *line_in) {
+    char line[512];
+    snprintf(line, sizeof(line), "%s", line_in);
+    size_t l = strlen(line);
+    while (l && (line[l-1] == ' ' || line[l-1] == '\t')) line[--l] = 0;
+    int forced = 0;
+    if (l && line[l-1] == '&') {
+        line[--l] = 0; forced = 1;
+        while (l && (line[l-1] == ' ' || line[l-1] == '\t')) line[--l] = 0;
+    }
+    if (forced || cmd_wants_background(line)) {
+        TermBgJob *j = (TermBgJob *)malloc(sizeof(TermBgJob));
+        if (!j) { execute(t, line); return; }
+        j->t = t;
+        snprintf(j->line, sizeof(j->line), "%s", line);
+        char nm[24]; snprintf(nm, sizeof(nm), "cmd:%.16s", line);
+        bg_jobs++;
+        if (kthread_spawn(nm, term_bg_thread, j) != 0) {
+            bg_jobs--;
+            free(j);
+            t_printf(t, "[background] no free thread; running in foreground\n");
+            execute(t, line);
+        } else {
+            t_printf(t, "[background] %s (desktop stays responsive; 'ps' lists threads)\n", line);
+        }
+        return;
+    }
+    execute(t, line);
+}
+
 /* ---------------- app interface ---------------- */
 static void *term_create(void) {
     Term *t = (Term *)calloc(1, sizeof(Term));
@@ -556,7 +614,7 @@ static void *term_create(void) {
     t_printf(t, "Type 'help' for commands. You are logged in as %s.\n\n", kget_user());
     return t;
 }
-static void term_destroy(void *st) { free(st); }
+static void term_destroy(void *st) { if (bg_jobs == 0) free(st); }
 
 static void term_prompt(Term *t, char *out, size_t n) {
     const char *home = kget_home();
@@ -646,7 +704,7 @@ static void term_key(void *st, KeyEv e, int ctrl, int shift) {
                 if (t->nhist == HISTN) { memmove(t->hist[0], t->hist[1], sizeof(t->hist[0]) * (HISTN - 1)); t->nhist--; }
                 snprintf(t->hist[t->nhist++], 512, "%s", t->input);
             }
-            execute(t, t->input);
+            term_launch_line(t, t->input);
         }
         t->input[0] = 0; t->len = 0; t->histpos = t->nhist; t->scroll = 0;
         break;

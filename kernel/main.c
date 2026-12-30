@@ -79,6 +79,7 @@ void kmain(uint32_t magic, uint32_t info_addr) {
     kprintf("[Airlink OS] audio: has_card=%d has_ctl=%d (%s)\n", audio_has_card, audio_has_ctl, audio_card_name);
     kprintf("[Airlink OS] network: present=%d link=%d (%s)\n", net_present, net_link, net_driver);
 
+    kthread_init();   /* start the cooperative thread scheduler; desktop is thread 0 */
     desktop_start(); /* display manager + session, never returns except for reboot/poweroff */
     for (;;) hlt();
 }

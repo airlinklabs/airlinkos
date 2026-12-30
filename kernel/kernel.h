@@ -191,6 +191,15 @@ int kfs_read_text(const char *path, char *buf, int max, int *len);
 void kfs_normalize(const char *cwd, const char *arg, char *out, int n);
 void kfs_default_cwd(char *out, int n);
 
+/* ---------- threading (cooperative kernel threads) ---------- */
+void kthread_init(void);
+int kthread_active(void);
+int kthread_spawn(const char *name, void (*fn)(void *), void *arg);
+void kthread_yield(void);
+void kthread_sleep_ms(uint32_t ms);
+void kthread_exit(void);
+int kthread_status(char *out, int max);
+
 /* ---------- misc ---------- */
 uint64_t get_ticks(void);
 
