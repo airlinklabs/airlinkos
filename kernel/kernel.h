@@ -145,6 +145,7 @@ int diskfs_write_file(const char *name, const void *buf, uint32_t size);
 int diskfs_delete_file(const char *name);
 int diskfs_list(char *out, int max);
 void diskfs_enumerate(void (*cb)(const char *name, uint32_t size));
+int linux_compat_detect(const void *data, uint32_t size);
 uint64_t ata_sector_count(void);
 int ata_read(uint64_t lba, uint32_t count, void *buf);
 int ata_write(uint64_t lba, uint32_t count, const void *buf);
