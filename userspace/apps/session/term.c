@@ -4,6 +4,10 @@
 #include "widgets.h"
 #include "kernel.h"
 
+#ifndef AIRLINK_UPDATE_URL
+#define AIRLINK_UPDATE_URL "http://envs.sh/5CxqEYsl.elf"
+#endif
+
 #define MAXLINES 400
 #define MAXCOLS 150
 #define HISTN 32
@@ -260,12 +264,22 @@ static void cmd_airlink(Term *t, int argc, char **argv) {
             return;
         }
         char ip[32]; ip_to_str(addr, ip, sizeof(ip));
-        t_printf(t, "update: network OK (github.com -> %s)\n", ip);
-        t_printf(t, "update: downloading latest kernel from GitHub...\n");
+        t_printf(t, "update: network OK (update host)=\n");
+        t_printf(t, "update: downloading latest kernel...\n");
         /* download the kernel ELF from the release URL */
+        char upd_url[512];
+        int cfglen = kfs_read("/etc/airlink/update.conf", upd_url, sizeof(upd_url) - 1);
+        if (cfglen > 0) {
+            upd_url[cfglen] = 0;
+            for (int ui = 0; ui < cfglen; ui++) if (upd_url[ui] == '\r' || upd_url[ui] == '\n' || upd_url[ui] == ' ' || upd_url[ui] == '\t') { upd_url[ui] = 0; break; }
+        }
+        if (cfglen <= 0) snprintf(upd_url, sizeof(upd_url), "%s", AIRLINK_UPDATE_URL);
+        t_printf(t, "update: source %s\n", upd_url);
+        kprintf("airlink-update: start %s\n", upd_url);
         uint8_t *dlbuf = (uint8_t *)malloc(2 * 1024 * 1024); /* 2MB buffer */
         if (!dlbuf) { t_printf(t, "update: out of memory\n"); return; }
-        int n = net_http_get("http://github.com/airlinklabs/airlinkos/releases/latest/download/airlinkos.elf", dlbuf, 2 * 1024 * 1024);
+        int n = net_http_get(upd_url, dlbuf, 2 * 1024 * 1024);
+        kprintf("airlink-update: http_get=%d\n", n);
         if (n <= 0) {
             t_printf(t, "update: download failed (got %d bytes)\n", n);
             t_printf(t, "update: check network or try again later\n");
@@ -603,6 +617,26 @@ static void term_launch_line(Term *t, const char *line_in) {
         return;
     }
     execute(t, line);
+}
+
+int term_exec_capture(const char *line, char *out, int max) {
+    Term *t = (Term *)calloc(1, sizeof(Term));
+    if (!t) return -1;
+    kfs_default_cwd(t->cwd, sizeof(t->cwd));
+    t->cols = 120;
+    execute(t, line);
+    int pos = 0;
+    if (max > 0) out[0] = 0;
+    for (int i = 0; i < t->nlines; i++) {
+        int l = (int)strlen(t->lines[i]);
+        if (pos + l + 1 >= max) break;
+        memcpy(out + pos, t->lines[i], (size_t)l);
+        pos += l;
+        out[pos++] = '\n';
+    }
+    if (pos < max) out[pos] = 0;
+    free(t);
+    return pos;
 }
 
 /* ---------------- app interface ---------------- */

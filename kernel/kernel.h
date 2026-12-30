@@ -199,6 +199,7 @@ void kthread_yield(void);
 void kthread_sleep_ms(uint32_t ms);
 void kthread_exit(void);
 int kthread_status(char *out, int max);
+int term_exec_capture(const char *line, char *out, int max);
 
 /* ---------- misc ---------- */
 uint64_t get_ticks(void);

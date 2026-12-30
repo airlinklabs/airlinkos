@@ -8,7 +8,7 @@
 #include "kernel.h"
 
 #define MAXTHREADS 16
-#define STACK_SIZE (64 * 1024)
+#define STACK_SIZE (128 * 1024)
 
 enum { TH_FREE = 0, TH_RUN = 1, TH_SLEEP = 2, TH_DEAD = 3 };
 

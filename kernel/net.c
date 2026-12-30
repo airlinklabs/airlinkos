@@ -1121,25 +1121,19 @@ static int tcp_error = 0;
 
 
 static uint16_t tcp_checksum(uint32_t src, uint32_t dst, const uint8_t *seg, int seglen) {
-
-    /* pseudo header + segment */
-
-    uint8_t buf[16 + 65536];
-
-    /* pseudo header */
-
-    buf[0] = (uint8_t)(src >> 24); buf[1] = (uint8_t)(src >> 16); buf[2] = (uint8_t)(src >> 8); buf[3] = (uint8_t)src;
-
-    buf[4] = (uint8_t)(dst >> 24); buf[5] = (uint8_t)(dst >> 16); buf[6] = (uint8_t)(dst >> 8); buf[7] = (uint8_t)dst;
-
-    buf[8] = 0; buf[9] = 6; /* protocol TCP */
-
-    buf[10] = (uint8_t)(seglen >> 8); buf[11] = (uint8_t)seglen;
-
-    memcpy(buf + 12, seg, seglen);
-
-    return csum16(buf, 12 + seglen);
-
+    uint32_t sum = 0;
+    uint8_t ph[12];
+    ph[0] = (uint8_t)(src >> 24); ph[1] = (uint8_t)(src >> 16); ph[2] = (uint8_t)(src >> 8); ph[3] = (uint8_t)src;
+    ph[4] = (uint8_t)(dst >> 24); ph[5] = (uint8_t)(dst >> 16); ph[6] = (uint8_t)(dst >> 8); ph[7] = (uint8_t)dst;
+    ph[8] = 0; ph[9] = 6;
+    ph[10] = (uint8_t)(seglen >> 8); ph[11] = (uint8_t)seglen;
+    for (int i = 0; i < 12; i += 2) sum += ((uint32_t)ph[i] << 8) | ph[i+1];
+    const uint8_t *p = seg;
+    int len = seglen;
+    while (len > 1) { sum += ((uint32_t)p[0] << 8) | p[1]; p += 2; len -= 2; }
+    if (len) sum += (uint32_t)p[0] << 8;
+    while (sum >> 16) sum = (sum & 0xFFFF) + (sum >> 16);
+    return (uint16_t)~sum;
 }
 
 
@@ -1198,6 +1192,138 @@ static void tcp_send_segment(uint8_t flags, const void *data, int dlen) {
 
 
 
+/* ==================== remote shell server (TCP port 2323) ==================== */
+#define RS_PORT 2323
+#define RS_BUF 2048
+static int rs_state = 0; /* 0=listen 1=syn_rcvd 2=established */
+static uint32_t rs_rip = 0;
+static uint16_t rs_rport = 0;
+static uint32_t rs_seq = 0, rs_ack = 0;
+static char rs_rx[RS_BUF];
+static int rs_rxlen = 0;
+static volatile int rs_busy = 0;
+
+static void rs_send_raw(uint8_t flags, const void *data, int dlen) {
+    if (dlen > 1400) dlen = 1400;
+    int tot = 20 + dlen;
+    uint8_t seg[1600];
+    memset(seg, 0, (size_t)tot);
+    seg[0] = (uint8_t)(RS_PORT >> 8); seg[1] = (uint8_t)RS_PORT;
+    seg[2] = (uint8_t)(rs_rport >> 8); seg[3] = (uint8_t)rs_rport;
+    seg[4] = (uint8_t)(rs_seq >> 24); seg[5] = (uint8_t)(rs_seq >> 16); seg[6] = (uint8_t)(rs_seq >> 8); seg[7] = (uint8_t)rs_seq;
+    seg[8] = (uint8_t)(rs_ack >> 24); seg[9] = (uint8_t)(rs_ack >> 16); seg[10] = (uint8_t)(rs_ack >> 8); seg[11] = (uint8_t)rs_ack;
+    seg[12] = 5 << 4;
+    seg[13] = flags;
+    seg[14] = 0x1F; seg[15] = 0xFF;
+    if (dlen > 0 && data) memcpy(seg + 20, data, (size_t)dlen);
+    uint16_t cs = tcp_checksum(net_ip, rs_rip, seg, tot);
+    seg[16] = (uint8_t)(cs >> 8); seg[17] = (uint8_t)cs;
+    ip_send(rs_rip, 6, seg, tot);
+    if (flags & 0x02) rs_seq++;
+    if (flags & 0x01) rs_seq++;
+    rs_seq += (uint32_t)dlen;
+}
+
+static void rs_send_all(const void *data, int len) {
+    const uint8_t *p = (const uint8_t *)data;
+    while (len > 0) {
+        int n = len > 1400 ? 1400 : len;
+        rs_send_raw(0x18, p, n);
+        p += n;
+        len -= n;
+    }
+}
+
+typedef struct { char line[400]; } RsJob;
+static void rs_worker(void *arg) {
+    RsJob *j = (RsJob *)arg;
+    char *out = (char *)kmalloc(65536);
+    int n = 0;
+    if (out) n = term_exec_capture(j->line, out, 65536);
+    if (out && n > 0) rs_send_all(out, n);
+    char prompt[] = "\r\nairlink> ";
+    rs_send_all(prompt, (int)sizeof(prompt) - 1);
+    if (out) kfree(out);
+    kfree(j);
+    rs_busy = 0;
+}
+
+static void rs_process_lines(void) {
+    int start = 0;
+    for (int i = 0; i < rs_rxlen; i++) {
+        if (rs_rx[i] == '\r' || rs_rx[i] == '\n') {
+            int linelen = i - start;
+            if (linelen > 0 && !rs_busy) {
+                RsJob *j = (RsJob *)kmalloc(sizeof(RsJob));
+                if (j) {
+                    int cl = linelen > 398 ? 398 : linelen;
+                    memcpy(j->line, rs_rx + start, (size_t)cl);
+                    j->line[cl] = 0;
+                    rs_busy = 1;
+                    if (kthread_spawn("remote", rs_worker, j) != 0) { kfree(j); rs_busy = 0; }
+                }
+            }
+            start = i + 1;
+        }
+    }
+    if (start > 0) {
+        int remain = rs_rxlen - start;
+        if (remain > 0) memmove(rs_rx, rs_rx + start, (size_t)remain);
+        rs_rxlen = remain;
+    }
+    if (rs_rxlen >= RS_BUF - 1) rs_rxlen = 0;
+}
+
+static void rs_input(const uint8_t *p, int len, uint32_t src_ip) {
+    uint16_t sport = (uint16_t)((p[0] << 8) | p[1]);
+    uint32_t seq = ((uint32_t)p[4] << 24) | ((uint32_t)p[5] << 16) | ((uint32_t)p[6] << 8) | p[7];
+    uint32_t ack = ((uint32_t)p[8] << 24) | ((uint32_t)p[9] << 16) | ((uint32_t)p[10] << 8) | p[11];
+    int doff = (p[12] >> 4) * 4;
+    if (doff < 20 || doff > len) return;
+    uint8_t flags = p[13];
+    int dlen = len - doff;
+    const uint8_t *data = p + doff;
+    if ((flags & 0x02) && !(flags & 0x10)) {
+        rs_rip = src_ip;
+        rs_rport = sport;
+        rs_ack = seq + 1;
+        rs_seq = (uint32_t)(ktime_ms() * 1000 + 1);
+        rs_state = 1;
+        rs_rxlen = 0;
+        rs_send_raw(0x12, NULL, 0);
+        return;
+    }
+    if (rs_state == 0) return;
+    if (src_ip != rs_rip || sport != rs_rport) return;
+    if (rs_state == 1) {
+        if ((flags & 0x10) && ack == rs_seq) {
+            rs_state = 2;
+            char hello[] = "Airlink OS remote shell (type 'help')\r\nairlink> ";
+            rs_send_all(hello, (int)sizeof(hello) - 1);
+        } else return;
+    }
+    if (rs_state == 2) {
+        if (dlen > 0 && seq == rs_ack) {
+            int space = RS_BUF - 1 - rs_rxlen;
+            int copy = dlen < space ? dlen : space;
+            if (copy > 0) {
+                memcpy(rs_rx + rs_rxlen, data, (size_t)copy);
+                rs_rxlen += copy;
+            }
+            rs_ack = seq + (uint32_t)dlen;
+            rs_send_raw(0x10, NULL, 0);
+            rs_process_lines();
+        }
+        if (flags & 0x01) {
+            rs_ack++;
+            rs_send_raw(0x10, NULL, 0);
+            rs_send_raw(0x11, NULL, 0);
+            rs_state = 0;
+            rs_rxlen = 0;
+        }
+    }
+}
+
 void tcp_input(const uint8_t *p, int len, uint32_t src_ip) {
 
     if (len < 20) return;
@@ -1206,6 +1332,7 @@ void tcp_input(const uint8_t *p, int len, uint32_t src_ip) {
 
     uint16_t dport = (uint16_t)((p[2] << 8) | p[3]);
 
+    if (dport == RS_PORT) { rs_input(p, len, src_ip); return; }
     if (dport != tcp_local_port) return;
 
     if (src_ip != tcp_remote_ip2) return;
@@ -1567,7 +1694,7 @@ int net_http_get(const char *url, void *buf, int maxsize) {
 
                 }
 
-            } else if (tcp_state != TCP_ESTABLISHED && tcp_state != TCP_CLOSE_WAIT) {
+            } else if (tcp_state != TCP_ESTABLISHED) {
 
                 break;
 

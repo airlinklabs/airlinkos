@@ -85,3 +85,18 @@ create are saved to disk and survive reboots. It can still run as a live system
 from USB / RAM.
 - Network uses DHCP; if no lease appears, check the NIC (Intel e1000 supported).
 - Project home: https://github.com/airlinklabs/airlinkos
+## Remote shell (for testing)
+
+Airlink OS runs a small remote shell on TCP port 2323. It executes the same
+built-in shell commands as the terminal (no login, LAN only). Use it for
+automated testing from the host:
+
+    python3 tools/airlink_remote.py <vm-ip> "airlink update"
+    python3 tools/airlink_remote.py <vm-ip>
+
+## Updates
+
+`airlink update` downloads the new kernel over HTTP and saves it to
+`/boot/airlinkos.elf` on disk. The download URL is read from
+`/etc/airlink/update.conf` (one HTTP URL per line), or falls back to the
+built-in URL.

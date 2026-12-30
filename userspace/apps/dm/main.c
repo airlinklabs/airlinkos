@@ -327,6 +327,7 @@ void desktop_start(void) {
         int choice = 0; /* 0 = editing, 1 = install, 2 = skip */
         while (choice == 0) {
             input_poll(25);
+            net_poll();
             KeyEv ke;
             while (input_key(&ke)) {
                 if (ke.key == ALK_ESCAPE) { choice = 2; break; }
@@ -405,6 +406,7 @@ void desktop_start(void) {
     for (;;) {
         long long now = now_ms();
         int ev = input_poll(25);
+        net_poll();
         handle_login_input(cv.w, cv.h);
         int blink = (int)((now % 1000) < 550);
         long long sec = now / 1000;
