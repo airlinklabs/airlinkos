@@ -80,7 +80,7 @@ def run(cmd, capture=True):
         return None
 
 
-def list_devices_linux():
+def list_devices_unix():
     # returns list of dicts: name, path, size, model, removable
     devs = []
     r = run(["lsblk", "-d", "-b", "-o", "NAME,SIZE,MODEL,TYPE,TRAN,RM", "-n", "-r"])
@@ -102,7 +102,7 @@ def list_devices_linux():
         if typ != "disk":
             continue
         # skip the disk holding the root filesystem
-        rootdisk = root_disk_linux()
+        rootdisk = root_disk_unix()
         if rootdisk and name == rootdisk:
             continue
         devs.append({
@@ -116,7 +116,7 @@ def list_devices_linux():
     return devs
 
 
-def root_disk_linux():
+def root_disk_unix():
     r = run(["findmnt", "-n", "-o", "SOURCE", "/"])
     if r is None or r.returncode != 0:
         return None
@@ -160,7 +160,7 @@ def list_devices_windows():
 def list_devices():
     system = platform.system()
     if system == "Linux":
-        return list_devices_linux(), "linux"
+        return list_devices_unix(), "unix"
     if system == "Windows":
         return list_devices_windows(), "windows"
     if system == "Darwin":
@@ -196,7 +196,7 @@ def confirm_device(dev, iso_path):
         fail("Aborted by user. Nothing was written.")
 
 
-def write_linux(dev_path, iso_path):
+def write_unix(dev_path, iso_path):
     # use dd with progress
     size = os.path.getsize(iso_path)
     print(f"\nWriting {human_size(size)} to {dev_path} ...")
@@ -219,7 +219,6 @@ def write_windows(dev, iso_path):
                            capture_output=True, text=True)
         iso_wsl = r.stdout.strip() if r.returncode == 0 else None
         if iso_wsl:
-            dev_linux = f"/dev/sd{chr(ord('a') + dev['number'])}" if False else None
             # WSL disk access: /dev/sdX may not map; use \\.\PhysicalDrive via dd for windows? 
             # Simpler: instruct user.
             pass
@@ -316,7 +315,7 @@ def main():
 
     system = platform.system()
     if system == "Linux":
-        write_linux(dev["path"], iso_path)
+        write_unix(dev["path"], iso_path)
     elif system == "Windows":
         write_windows(dev, iso_path)
     elif system == "Darwin":

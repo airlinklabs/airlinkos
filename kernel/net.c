@@ -108,12 +108,21 @@ int net_init(void) {
     ewr(E_IMC, 0xFFFFFFFF);
     ewr(E_CTRL, erd(E_CTRL) | CTRL_SLU | 0x00000200 /* ASDE */);
 
-    /* MAC from RAL/RAH */
+    /* MAC from RAL/RAH (programmed by the firmware / hypervisor) */
     uint32_t ral = erd(E_RAL), rah = erd(E_RAH);
-    if (rah & 0x80000000) {
-        net_mac[0] = (uint8_t)(ral & 0xFF); net_mac[1] = (uint8_t)((ral >> 8) & 0xFF);
-        net_mac[2] = (uint8_t)((ral >> 16) & 0xFF); net_mac[3] = (uint8_t)((ral >> 24) & 0xFF);
-        net_mac[4] = (uint8_t)(rah & 0xFF); net_mac[5] = (uint8_t)((rah >> 8) & 0xFF);
+    uint8_t m[6];
+    m[0] = (uint8_t)(ral & 0xFF); m[1] = (uint8_t)((ral >> 8) & 0xFF);
+    m[2] = (uint8_t)((ral >> 16) & 0xFF); m[3] = (uint8_t)((ral >> 24) & 0xFF);
+    m[4] = (uint8_t)(rah & 0xFF); m[5] = (uint8_t)((rah >> 8) & 0xFF);
+    /* accept the device MAC if it is a valid unicast address */
+    int valid = 1;
+    for (int i = 0; i < 6; i++) if (m[i] == 0xFF) { valid = 0; break; }
+    int allzero = 1;
+    for (int i = 0; i < 6; i++) if (m[i] != 0) { allzero = 0; break; }
+    if (allzero || !valid) {
+        /* keep the default MAC */
+    } else {
+        memcpy(net_mac, m, 6);
     }
     ewr(E_RAL, (uint32_t)net_mac[0] | ((uint32_t)net_mac[1] << 8) | ((uint32_t)net_mac[2] << 16) | ((uint32_t)net_mac[3] << 24));
     ewr(E_RAH, (uint32_t)net_mac[4] | ((uint32_t)net_mac[5] << 8) | 0x80000000u);
