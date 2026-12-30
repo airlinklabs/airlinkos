@@ -145,6 +145,8 @@ int kfs_list(const char *path, KDirEnt *out, int max) {
     if (!d || !d->isdir) return -1;
     int n = 0;
     for (Node *c = d->child; c && n < max; c = c->sibling) {
+        /* skip hidden files (dotfiles) */
+        if (c->name[0] == '.') continue;
         snprintf(out[n].name, sizeof(out[n].name), "%s", c->name);
         out[n].isdir = c->isdir;
         out[n].size = c->size;
@@ -176,7 +178,7 @@ int kfs_write(const char *path, const void *data, uint32_t len) {
         char tmp[512]; snprintf(tmp, sizeof(tmp), "%s", norm);
         char *slash = strrchr(tmp, '/');
         Node *dir = root; const char *leaf = tmp;
-        if (slash) { *slash = 0; leaf = slash + 1; dir = slash == tmp ? root : find_path(tmp); }
+        if (slash) { *slash = 0; leaf = slash + 1; char pc[512]; snprintf(pc, sizeof(pc), "%s", tmp); mkpath(pc); dir = slash == tmp ? root : find_path(tmp); }
         if (!dir || !dir->isdir || !*leaf) return -1;
         n = node_add(dir, leaf, 0);
     }
@@ -198,9 +200,14 @@ int kfs_mkdir(const char *path) {
     char tmp[512]; snprintf(tmp, sizeof(tmp), "%s", norm);
     char *slash = strrchr(tmp, '/');
     Node *dir = root; const char *leaf = tmp;
-    if (slash) { *slash = 0; leaf = slash + 1; dir = slash == tmp ? root : find_path(tmp); }
+    if (slash) { *slash = 0; leaf = slash + 1; char pc[512]; snprintf(pc, sizeof(pc), "%s", tmp); mkpath(pc); dir = slash == tmp ? root : find_path(tmp); }
     if (!dir || !dir->isdir) return -1;
     node_add(dir, leaf, 1);
+    /* persist directory by writing a hidden marker file */
+    if (diskfs_is_mounted()) {
+        char marker[512]; snprintf(marker, sizeof(marker), "%s/.dir", norm);
+        kfs_write(marker, "", 0);
+    }
     return 0;
 }
 
@@ -216,7 +223,14 @@ int kfs_unlink(const char *path) {
         if (c) c->sibling = n->sibling;
     }
     if (n->owned) kfree(n->data);
-    if (diskfs_is_mounted()) diskfs_delete_file(path);
+    if (diskfs_is_mounted()) {
+        diskfs_delete_file(path);
+        /* also delete directory marker if it's a dir */
+        if (n->isdir) {
+            char marker[512]; snprintf(marker, sizeof(marker), "%s/.dir", path);
+            diskfs_delete_file(marker);
+        }
+    }
     kfree(n);
     return 0;
 }
