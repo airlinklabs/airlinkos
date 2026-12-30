@@ -346,13 +346,17 @@ void desktop_start(void) {
             /* format disk */
             text(&cv, F_SANS, 14, cv.w/2 - 220, cv.h/2 + 70, rgba(0xcc,0xcc,0xcc,255), "Formatting disk...");
             disp_present(&disp, &cv);
+            /* read existing users file from ramfs before format */
+            char ubuf[8192]; int usz = kfs_read("/etc/airlink/users", ubuf, sizeof(ubuf) - 1);
+            if (usz < 0) usz = 0; ubuf[usz] = 0;
             diskfs_format();
             diskfs_mount();
-            /* create default user */
-            kfs_mkdir("/home"); kfs_mkdir("/home/airlink");
+            /* recreate directory structure */
+            kfs_mkdir("/home"); kfs_mkdir("/home/airlink"); kfs_mkdir("/etc"); kfs_mkdir("/etc/airlink");
             /* write installed marker */
-            kfs_write("/.installed", "1.0", 3);
-            kfs_write("/etc/airlink/users", "airlink:airlink", 15);
+            kfs_write("/.installed", AIRLINK_VERSION, sizeof(AIRLINK_VERSION) - 1);
+            /* restore users file */
+            if (usz > 0) kfs_write("/etc/airlink/users", ubuf, usz);
             text(&cv, F_SANS, 14, cv.w/2 - 220, cv.h/2 + 100, rgba(0x00,0xff,0x00,255), "Install complete. Rebooting...");
             disp_present(&disp, &cv);
             sync_all();

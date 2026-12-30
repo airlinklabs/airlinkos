@@ -34,5 +34,5 @@ cp iso/boot/grub/grub.cfg "$ISO/boot/grub/grub.cfg"
 grub-mkrescue -o "$OUT/airlinkos.iso" "$ISO" >/dev/null 2>&1
 mkdir -p "$SRC/out"
 cp "$OUT/airlinkos.iso" "$SRC/out/airlinkos-1.0-x86_64.iso"
-cp "$OUT/airlinkos.elf" "$SRC/build/airlinkos.elf"
+mkdir -p "$SRC/build"; cp "$OUT/airlinkos.elf" "$SRC/build/airlinkos.elf"
 ls -la "$SRC/out/airlinkos-1.0-x86_64.iso"
