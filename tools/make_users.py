@@ -2,7 +2,7 @@
 """Airlink OS - create /etc/airlink/users with salted SHA-256 password hashes."""
 import hashlib, os, secrets, sys
 
-ROOT = os.environ.get("AIRLINK_ROOT", "/mnt/c/Users/Noah/Documents/Airlinkos")
+ROOT = os.environ.get("AIRLINK_ROOT", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 out = os.path.join(ROOT, "rootfs", "etc", "airlink", "users")
 os.makedirs(os.path.dirname(out), exist_ok=True)
 

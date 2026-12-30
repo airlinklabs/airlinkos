@@ -4,7 +4,7 @@ Run inside WSL where rsvg-convert and python3-pil are available."""
 import math, os, subprocess, sys, tempfile
 from PIL import Image, ImageDraw, ImageFilter
 
-ROOT = os.environ.get("AIRLINK_ROOT", "/mnt/c/Users/Noah/Documents/Airlinkos")
+ROOT = os.environ.get("AIRLINK_ROOT", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 REF = os.path.join(ROOT, "_ref")
 OUT = os.path.join(ROOT, "rootfs", "usr", "share", "airlink")
 ICONS = os.path.join(OUT, "icons")

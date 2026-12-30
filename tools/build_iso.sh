@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build Airlink OS (own kernel + built-in desktop) into out/airlinkos-1.0-x86_64.iso
 set -e
-SRC=/mnt/c/Users/Noah/Documents/Airlinkos
+SRC="$(cd "$(dirname "$0")/.." && pwd)"
 OUT=/tmp/airlink-build
 rm -rf "$OUT"; mkdir -p "$OUT"
 cd "$SRC"
