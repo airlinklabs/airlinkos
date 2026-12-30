@@ -1,0 +1,8 @@
+NAME="Airlink OS"
+VERSION="1.0 (Nova)"
+ID=airlinkos
+ID_LIKE=airlinkos
+PRETTY_NAME="Airlink OS 1.0 (Nova)"
+VERSION_ID="1.0"
+HOME_URL="https://github.com/airlinklabs/airlinkos"
+ARCH=x86_64

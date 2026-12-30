@@ -1,0 +1,21 @@
+# Build artifacts
+build/
+out/
+*.o
+*.elf
+*.img
+*.iso
+*.vdi
+
+# Temporary
+*.log
+__pycache__/
+*.pyc
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Secrets
+.env
+*.key

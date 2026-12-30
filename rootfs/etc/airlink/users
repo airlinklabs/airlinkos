@@ -1,0 +1,4 @@
+# Airlink OS user database
+# name:uid:gid:home:shell:salt:sha256(salt + ":" + password)
+airlink:1000:1000:/home/airlink:/bin/sh:88a93fe9a5c5eac3:2cb46ea7e0b19308b6a97647c67dca1d13ff956437ef138685bb0fcc3e582d02
+root:0:0:/root:/bin/sh:c19d583f6ed158f2:f8d459eb1850652c620aa58a5295454270422c903bbf5c0b618eee1290655389

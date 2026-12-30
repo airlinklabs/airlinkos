@@ -1,0 +1,22 @@
+#!/bin/sh
+# Airlink OS - DHCP lease handler, called by busybox udhcpc.
+# $1 = deconfig | bound | renew | leasefail | nak | up | down
+BB=/bin/busybox
+case "$1" in
+  deconfig)
+    $BB ifconfig "$interface" 0.0.0.0 2>/dev/null
+    ;;
+  bound|renew)
+    $BB ifconfig "$interface" "$ip" netmask "${subnet:-255.255.255.0}" broadcast "${broadcast:-+}" up
+    if [ -n "$router" ]; then
+      $BB route del default 2>/dev/null
+      for r in $router; do $BB route add default gw "$r" dev "$interface"; break; done
+    fi
+    if [ -n "$dns" ]; then
+      : > /etc/resolv.conf
+      for s in $dns; do echo "nameserver $s" >> /etc/resolv.conf; done
+    fi
+    echo "airlink-netd: $interface bound to $ip (router: ${router:-none})" >> /run/airlink/net.log
+    ;;
+esac
+exit 0

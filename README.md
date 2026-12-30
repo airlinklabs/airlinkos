@@ -1,0 +1,86 @@
+# Airlink OS
+
+Airlink OS is a from-scratch x86_64 operating system: its own kernel, its own
+boot code, drivers and network stack, plus a graphical desktop with a login
+manager, terminal, file manager and settings. GRUB is used only as the boot
+loader.
+
+## Features
+
+- Own kernel written in C/assembly (Multiboot2 ELF, x86_64).
+- Firmware framebuffer video (UEFI GOP / VESA): works on NVIDIA, AMD and Intel
+  GPUs (including RTX 40 series) because the firmware sets up the display.
+- PS/2 keyboard and mouse driver.
+- Intel HDA audio driver with volume / mute / test tone.
+- Intel e1000 network driver plus an own ARP / IPv4 / ICMP / UDP / DHCP / DNS
+  stack.
+- In-memory ramfs (AIMG image delivered as a Multiboot2 module).
+- Graphical display manager with password login (default user `airlink`,
+  password `airlink`; also `root` / `airlink`).
+- Desktop session: terminal, files, settings, panel, power menu.
+
+Airlink OS is a **live** system: it runs entirely from the boot image / RAM and
+needs no hard disk.
+
+## Build
+
+Build the from-scratch kernel ISO:
+
+```bash
+bash tools/build_iso.sh
+```
+
+The ready ISO is written to `out/airlinkos-1.0-x86_64.iso`.
+
+Required tools: gcc, grub-mkrescue, python3.
+
+## Install (to a USB drive)
+
+Airlink OS ships as a bootable ISO. Use the user-friendly installer to flash it
+to a USB drive:
+
+```bash
+# macOS / Unix
+bash tools/install.sh
+
+# Windows (Administrator PowerShell)
+powershell -ExecutionPolicy Bypass -File tools/install.ps1
+```
+
+Or run the cross-platform Python installer directly:
+
+```bash
+python3 tools/install.py out/airlinkos-1.0-x86_64.iso
+```
+
+The installer lists detected drives, asks you to confirm the target, writes the
+image with progress, and (optionally) verifies it. **All data on the chosen
+drive is erased.**
+
+Then boot the target PC from the USB drive.
+
+## Run in QEMU (for testing)
+
+```bash
+qemu-system-x86_64 -m 512 -cdrom out/airlinkos-1.0-x86_64.iso \
+  -vga std -usb -device usb-tablet -netdev user,id=n -device e1000,netdev=n \
+  -audiodev pa,id=a -device intel-hda -device hda-duplex,audiodev=a
+```
+
+## Default credentials
+
+- `airlink` / `airlink`
+- `root` / `airlink`
+
+## Updates
+
+Inside Airlink OS, run `airlink update` in the terminal to check for updates.
+Updates are published at https://github.com/airlinklabs/airlinkos/releases.
+
+## Notes
+
+- There is no native GPU driver; video output uses the firmware framebuffer.
+- There is no disk driver yet, so a hard-disk install is not supported; Airlink OS
+  runs as a live system from USB / RAM.
+- Network uses DHCP; if no lease appears, check the NIC (Intel e1000 supported).
+- Project home: https://github.com/airlinklabs/airlinkos
