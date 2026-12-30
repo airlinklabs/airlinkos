@@ -407,12 +407,16 @@ static void execute(Term *t, const char *line) {
     } else if (!strcmp(cmd, "airlink")) {
         cmd_airlink(t, argc, argv);
     } else if (!strcmp(cmd, "install")) {
-        t_printf(t, "Airlink OS is a LIVE system: it runs from USB / RAM and needs no hard disk.\n");
-        t_printf(t, "To put it on a USB drive, run the installer on another computer:\n");
-        t_printf(t, "  macOS/Unix:       bash tools/install.sh\n");
-        t_printf(t, "  Windows:          powershell -File tools/install.ps1\n");
-        t_printf(t, "The installer flashes out/airlinkos-1.0-x86_64.iso to a USB drive.\n");
-        t_printf(t, "There is no hard-disk installer yet (no disk driver in this kernel).\n");
+        t_printf(t, "Airlink OS disk support:\n");
+        if (ata_present_flag()) {
+            t_printf(t, "  disk: present (%lu sectors)\n", (unsigned long)ata_sector_count());
+            t_printf(t, "  filesystem: %s\n", diskfs_is_mounted() ? "mounted" : "not mounted");
+        } else {
+            t_printf(t, "  no disk detected\n");
+        }
+        t_printf(t, "To flash to a USB drive from another computer:\n");
+        t_printf(t, "  python3 tools/install.py out/airlinkos-1.0-x86_64.iso\n");
+        t_printf(t, "Files you create are saved to disk and persist across reboots.\n");
     } else {
         t_printf(t, "ash: %s: command not found (try 'help')\n", cmd);
     }

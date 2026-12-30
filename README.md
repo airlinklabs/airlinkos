@@ -14,7 +14,7 @@ loader.
 - Intel HDA audio driver with volume / mute / test tone.
 - Intel e1000 network driver plus an own ARP / IPv4 / ICMP / UDP / DHCP / DNS
   stack.
-- In-memory ramfs (AIMG image delivered as a Multiboot2 module).
+- In-memory ramfs (AIMG image delivered as a Multiboot2 module), plus a persistent disk filesystem.
 - Graphical display manager with password login (default user `airlink`,
   password `airlink`; also `root` / `airlink`).
 - Desktop session: terminal, files, settings, panel, power menu.
@@ -80,7 +80,8 @@ Updates are published at https://github.com/airlinklabs/airlinkos/releases.
 ## Notes
 
 - There is no native GPU driver; video output uses the firmware framebuffer.
-- There is no disk driver yet, so a hard-disk install is not supported; Airlink OS
-  runs as a live system from USB / RAM.
+- Airlink OS includes an ATA disk driver and a persistent filesystem: files you
+create are saved to disk and survive reboots. It can still run as a live system
+from USB / RAM.
 - Network uses DHCP; if no lease appears, check the NIC (Intel e1000 supported).
 - Project home: https://github.com/airlinklabs/airlinkos

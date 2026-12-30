@@ -2,7 +2,8 @@
 """Airlink OS - user-friendly installer.
 
 Flashes the Airlink OS ISO image to a USB drive so a PC can boot it.
-This is a LIVE image: Airlink OS runs from RAM and needs no hard disk.
+Airlink OS can run as a LIVE image from USB, or be installed to a hard disk.
+When installed, files persist across reboots via the built-in disk filesystem.
 
 Usage:
     python3 tools/install.py [path/to/airlinkos-*.iso]
