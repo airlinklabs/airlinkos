@@ -8,6 +8,7 @@
 #include "airlink.h"
 #include "airlink_posix.h"
 #include "apps/airlink_apps.h"
+#include "kernel.h"
 
 static Disp disp;
 static Cv cv;
@@ -314,6 +315,52 @@ void desktop_start(void) {
         while (input_key(&(KeyEv){0})) {}
     }
     (void)settled_at; (void)spinner_last;
+
+    /* ---- first-boot installer ---- */
+    if (!kfs_exists("/.installed")) {
+        klog("airlink-dm: no installed OS detected, launching installer\n");
+        /* wait for user to press Enter or Esc */
+        int choice = 0; /* 0 = undecided, 1 = install, 2 = skip */
+        while (choice == 0) {
+            input_poll(25);
+            KeyEv ke;
+            while (input_key(&ke)) {
+                    if (ke.key == ALK_ENTER) choice = 1;
+                    if (ke.key == ALK_ESCAPE) choice = 2;
+                }
+            /* draw installer screen */
+            fill(&cv, rgba(0x1a, 0x14, 0x24, 255));
+            text(&cv, F_SANS, 28, cv.w/2 - 180, cv.h/2 - 80, rgba(0xff,0xff,0xff,255), "Airlink OS Installer");
+            text(&cv, F_SANS, 14, cv.w/2 - 220, cv.h/2 - 20, rgba(0xcc,0xcc,0xcc,255), "No installed system detected on disk.");
+            text(&cv, F_SANS, 14, cv.w/2 - 220, cv.h/2 + 10, rgba(0xcc,0xcc,0xcc,255), "Press ENTER to install to disk (formats the disk). Press ESC to run live.");
+            if (ata_present_flag()) {
+                char buf[128];
+                snprintf(buf, sizeof(buf), "Disk: present (%lu sectors)", (unsigned long)ata_sector_count());
+                text(&cv, F_SANS, 12, cv.w/2 - 220, cv.h/2 + 40, rgba(0x88,0x88,0x88,255), buf);
+            } else {
+                text(&cv, F_SANS, 12, cv.w/2 - 220, cv.h/2 + 40, rgba(0x88,0x88,0x88,255), "No disk detected - cannot install.");
+            }
+            disp_present(&disp, &cv);
+        }
+        if (choice == 1 && ata_present_flag()) {
+            /* format disk */
+            text(&cv, F_SANS, 14, cv.w/2 - 220, cv.h/2 + 70, rgba(0xcc,0xcc,0xcc,255), "Formatting disk...");
+            disp_present(&disp, &cv);
+            diskfs_format();
+            diskfs_mount();
+            /* create default user */
+            kfs_mkdir("/home"); kfs_mkdir("/home/airlink");
+            /* write installed marker */
+            kfs_write("/.installed", "1.0", 3);
+            kfs_write("/etc/airlink/users", "airlink:airlink", 15);
+            text(&cv, F_SANS, 14, cv.w/2 - 220, cv.h/2 + 100, rgba(0x00,0xff,0x00,255), "Install complete. Rebooting...");
+            disp_present(&disp, &cv);
+            sync_all();
+            usleep(2000000);
+            cpu_reboot();
+        }
+        /* skip: fall through to login */
+    }
 
     /* ---- login loop ---- */
     klog("airlink-dm: login screen ready (fb=%s)\n", disp.name);
