@@ -186,6 +186,7 @@ int kfs_write(const char *path, const void *data, uint32_t len) {
     memcpy(buf, data, len);
     if (n->owned) kfree(n->data);
     n->data = buf; n->size = len; n->owned = 1;
+    if (diskfs_is_mounted()) diskfs_write_file(norm, data, len);
     return 0;
 }
 
@@ -215,6 +216,7 @@ int kfs_unlink(const char *path) {
         if (c) c->sibling = n->sibling;
     }
     if (n->owned) kfree(n->data);
+    if (diskfs_is_mounted()) diskfs_delete_file(path);
     kfree(n);
     return 0;
 }
@@ -227,3 +229,18 @@ int kfs_stat(const char *path, int *isdir, uint32_t *size) {
     return 0;
 }
 int kfs_exists(const char *path) { return find_path(path) != NULL; }
+
+static void _diskfs_load_cb(const char *name, uint32_t size) {
+    /* read file data from disk */
+    uint8_t *buf = (uint8_t *)kmalloc(size ? size : 1);
+    if (!buf) return;
+    uint32_t got = 0;
+    if (diskfs_read_file(name, buf, size, &got) == 0) {
+        kfs_write(name, buf, size);
+    }
+    kfree(buf);
+}
+void kfs_load_from_disk(void) {
+    if (!diskfs_is_mounted()) return;
+    diskfs_enumerate(_diskfs_load_cb);
+}

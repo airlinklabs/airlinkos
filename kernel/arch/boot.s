@@ -12,9 +12,9 @@ mb_header:
     .align 8
     .short 5, 0
     .long 20
-    .long 0
-    .long 0
-    .long 0
+    .long 1280
+    .long 1024
+    .long 32
     /* end tag */
     .align 8
     .short 0, 0

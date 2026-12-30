@@ -135,6 +135,19 @@ int audio_play_chime(void);
 
 /* ---------- network (own e1000 driver + own stack) ---------- */
 int net_init(void);
+int ata_init(void);
+int ata_present_flag(void);
+int diskfs_format(void);
+int diskfs_mount(void);
+int diskfs_is_mounted(void);
+int diskfs_read_file(const char *name, void *buf, uint32_t maxsize, uint32_t *out_size);
+int diskfs_write_file(const char *name, const void *buf, uint32_t size);
+int diskfs_delete_file(const char *name);
+int diskfs_list(char *out, int max);
+void diskfs_enumerate(void (*cb)(const char *name, uint32_t size));
+uint64_t ata_sector_count(void);
+int ata_read(uint64_t lba, uint32_t count, void *buf);
+int ata_write(uint64_t lba, uint32_t count, const void *buf);
 void net_poll(void);
 extern int net_present;
 extern int net_link;
@@ -161,6 +174,7 @@ int kfs_mkdir(const char *path);
 int kfs_unlink(const char *path);
 int kfs_stat(const char *path, int *isdir, uint32_t *size);
 int kfs_exists(const char *path);
+void kfs_load_from_disk(void);
 int kfs_read_text(const char *path, char *buf, int max, int *len);
 void kfs_normalize(const char *cwd, const char *arg, char *out, int n);
 void kfs_default_cwd(char *out, int n);

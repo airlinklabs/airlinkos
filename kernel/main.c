@@ -73,6 +73,9 @@ void kmain(uint32_t magic, uint32_t info_addr) {
 
     hda_init();
     net_init();
+    ata_init();
+    diskfs_mount();
+    kfs_load_from_disk();
     kprintf("[Airlink OS] audio: has_card=%d has_ctl=%d (%s)\n", audio_has_card, audio_has_ctl, audio_card_name);
     kprintf("[Airlink OS] network: present=%d link=%d (%s)\n", net_present, net_link, net_driver);
 
