@@ -319,40 +319,73 @@ void desktop_start(void) {
     /* ---- first-boot installer ---- */
     if (!kfs_exists("/.installed")) {
         klog("airlink-dm: no installed OS detected, launching installer\n");
-        /* wait for user to press Enter or Esc */
-        int choice = 0; /* 0 = undecided, 1 = install, 2 = skip */
+        /* installer state */
+        char in_user[64] = "airlink";
+        char in_pass[64] = "airlink";
+        int in_userlen = 7, in_passlen = 7;
+        int field = 0; /* 0 = user, 1 = pass */
+        int choice = 0; /* 0 = editing, 1 = install, 2 = skip */
         while (choice == 0) {
             input_poll(25);
             KeyEv ke;
             while (input_key(&ke)) {
-                    if (ke.key == ALK_ENTER) choice = 1;
-                    if (ke.key == ALK_ESCAPE) choice = 2;
+                if (ke.key == ALK_ESCAPE) { choice = 2; break; }
+                if (ke.key == ALK_TAB) { field = 1 - field; continue; }
+                if (ke.key == ALK_ENTER) { choice = 1; break; }
+                if (ke.key == ALK_BACKSPACE) {
+                    if (field == 0 && in_userlen > 0) in_user[--in_userlen] = 0;
+                    if (field == 1 && in_passlen > 0) in_pass[--in_passlen] = 0;
+                    continue;
                 }
+                if (ke.ch >= 32 && ke.ch < 127) {
+                    if (field == 0 && in_userlen < 62) { in_user[in_userlen++] = (char)ke.ch; in_user[in_userlen] = 0; }
+                    if (field == 1 && in_passlen < 62) { in_pass[in_passlen++] = (char)ke.ch; in_pass[in_passlen] = 0; }
+                }
+            }
+            if (choice != 0) break;
             /* draw installer screen */
             fill(&cv, rgba(0x1a, 0x14, 0x24, 255));
-            text(&cv, F_SANS, 28, cv.w/2 - 180, cv.h/2 - 80, rgba(0xff,0xff,0xff,255), "Airlink OS Installer");
-            text(&cv, F_SANS, 14, cv.w/2 - 220, cv.h/2 - 20, rgba(0xcc,0xcc,0xcc,255), "No installed system detected on disk.");
-            text(&cv, F_SANS, 14, cv.w/2 - 220, cv.h/2 + 10, rgba(0xcc,0xcc,0xcc,255), "Press ENTER to install to disk (formats the disk). Press ESC to run live.");
+            /* title bar */
+            rrect(&cv, cv.w/2 - 260, cv.h/2 - 180, 520, 360, 12, rgba(0x2a, 0x22, 0x38, 250));
+            rrect_line(&cv, cv.w/2 - 260, cv.h/2 - 180, 520, 360, 12, 1, rgba(0xff,0xff,0xff, 30));
+            text(&cv, F_SANS, 24, cv.w/2 - 120, cv.h/2 - 150, rgba(0xff,0xff,0xff,255), "Airlink OS Installer");
+            text(&cv, F_SANS, 12, cv.w/2 - 240, cv.h/2 - 110, rgba(0xcc,0xcc,0xcc,255), "No installed system detected. Create your account and install.");
+            /* username field */
+            text(&cv, F_SANS, 13, cv.w/2 - 240, cv.h/2 - 70, rgba(0xcc,0xcc,0xcc,255), "Username:");
+            rrect(&cv, cv.w/2 - 240, cv.h/2 - 50, 480, 30, 6, field == 0 ? rgba(0x40,0x30,0x60,255) : rgba(0x30,0x28,0x40,255));
+            text(&cv, F_MONO, 14, cv.w/2 - 230, cv.h/2 - 44, rgba(0xff,0xff,0xff,255), in_user);
+            /* password field */
+            text(&cv, F_SANS, 13, cv.w/2 - 240, cv.h/2 - 10, rgba(0xcc,0xcc,0xcc,255), "Password:");
+            rrect(&cv, cv.w/2 - 240, cv.h/2 + 10, 480, 30, 6, field == 1 ? rgba(0x40,0x30,0x60,255) : rgba(0x30,0x28,0x40,255));
+            char masked[64]; int mi = 0;
+            for (int i = 0; i < in_passlen; i++) masked[mi++] = '*';
+            masked[mi] = 0;
+            text(&cv, F_MONO, 14, cv.w/2 - 230, cv.h/2 + 16, rgba(0xff,0xff,0xff,255), masked);
+            /* disk info */
             if (ata_present_flag()) {
                 char buf[128];
-                snprintf(buf, sizeof(buf), "Disk: present (%lu sectors)", (unsigned long)ata_sector_count());
-                text(&cv, F_SANS, 12, cv.w/2 - 220, cv.h/2 + 40, rgba(0x88,0x88,0x88,255), buf);
+                snprintf(buf, sizeof(buf), "Disk: present (%lu sectors, %lu MB)", (unsigned long)ata_sector_count(), (unsigned long)(ata_sector_count() / 2048));
+                text(&cv, F_SANS, 12, cv.w/2 - 240, cv.h/2 + 60, rgba(0x88,0x88,0x88,255), buf);
             } else {
-                text(&cv, F_SANS, 12, cv.w/2 - 220, cv.h/2 + 40, rgba(0x88,0x88,0x88,255), "No disk detected - cannot install.");
+                text(&cv, F_SANS, 12, cv.w/2 - 240, cv.h/2 + 60, rgba(0xff,0x44,0x44,255), "No disk detected - cannot install.");
             }
+            text(&cv, F_SANS, 11, cv.w/2 - 240, cv.h/2 + 90, rgba(0x88,0x88,0x88,255), "TAB: switch field   ENTER: install   ESC: run live");
             disp_present(&disp, &cv);
         }
         if (choice == 1 && ata_present_flag()) {
             /* format disk */
             text(&cv, F_SANS, 14, cv.w/2 - 220, cv.h/2 + 70, rgba(0xcc,0xcc,0xcc,255), "Formatting disk...");
             disp_present(&disp, &cv);
-            /* read existing users file from ramfs before format */
+            /* read default users file from ramfs */
             char ubuf[8192]; int usz = kfs_read("/etc/airlink/users", ubuf, sizeof(ubuf) - 1);
             if (usz < 0) usz = 0; ubuf[usz] = 0;
             diskfs_format();
             diskfs_mount();
             /* recreate directory structure */
-            kfs_mkdir("/home"); kfs_mkdir("/home/airlink"); kfs_mkdir("/etc"); kfs_mkdir("/etc/airlink");
+            kfs_mkdir("/home");
+            char homepath[128]; snprintf(homepath, sizeof(homepath), "/home/%s", in_user);
+            kfs_mkdir(homepath);
+            kfs_mkdir("/etc"); kfs_mkdir("/etc/airlink");
             /* write installed marker */
             kfs_write("/.installed", AIRLINK_VERSION, sizeof(AIRLINK_VERSION) - 1);
             /* restore users file */
