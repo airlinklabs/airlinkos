@@ -183,6 +183,10 @@ int kfs_unlink(const char *path);
 int kfs_stat(const char *path, int *isdir, uint32_t *size);
 int kfs_exists(const char *path);
 void kfs_load_from_disk(void);
+
+/* built-in apps */
+int browser_main(int argc, char **argv);
+int hello_main(int argc, char **argv);
 int kfs_read_text(const char *path, char *buf, int max, int *len);
 void kfs_normalize(const char *cwd, const char *arg, char *out, int n);
 void kfs_default_cwd(char *out, int n);

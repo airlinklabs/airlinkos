@@ -5,7 +5,7 @@
 #include "input.h"
 #include "util.h"
 #include "kernel.h"
-#include "airlink_app.h"
+#include "airlink.h"
 
 static Disp disp;
 static Cv cv;
@@ -21,7 +21,7 @@ static void load_url(void) {
     scroll_y = 0;
 }
 
-int app_main(int argc, char **argv) {
+int browser_main(int argc, char **argv) {
     if (argc > 1) snprintf(url, sizeof(url), "%s", argv[1]);
     disp_open(&disp);
     gfx_init();

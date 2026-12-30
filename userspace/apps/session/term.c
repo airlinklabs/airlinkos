@@ -291,6 +291,111 @@ static void cmd_airlink(Term *t, int argc, char **argv) {
     t_printf(t, "airlink: unknown subcommand '%s' (try 'airlink help')\n", sub);
 }
 
+/* ---------------- app management ---------------- */
+static void cmd_app(Term *t, int argc, char **argv) {
+    const char *sub = (argc >= 2) ? argv[1] : "help";
+    if (!strcmp(sub, "list") || !strcmp(sub, "ls")) {
+        t_printf(t, "Built-in apps:\n");
+        t_printf(t, "  browser   native web browser (displays local files)\n");
+        t_printf(t, "  hello     example native app (lists root files)\n");
+        t_printf(t, "Installed apps in /usr/bin/:\n");
+        KDirEnt ents[64];
+        int n = kfs_list("/usr/bin", ents, 64);
+        if (n <= 0) { t_printf(t, "  (none)\n"); }
+        else for (int i = 0; i < n; i++) {
+            if (ents[i].isdir) continue;
+            t_printf(t, "  %-12s  %u bytes\n", ents[i].name, ents[i].size);
+        }
+        return;
+    }
+    if (!strcmp(sub, "run") || !strcmp(sub, "launch")) {
+        if (argc < 3) { t_printf(t, "app run: missing app name\n"); return; }
+        if (!strcmp(argv[2], "browser")) {
+            t_printf(t, "Launching browser... (press ESC to return)\n");
+            char *a[1] = { "browser" };
+            browser_main(1, a);
+            t_printf(t, "Browser closed.\n");
+        } else if (!strcmp(argv[2], "hello")) {
+            t_printf(t, "Launching hello...\n");
+            char *a[1] = { "hello" };
+            hello_main(1, a);
+            t_printf(t, "Hello finished.\n");
+        } else {
+            t_printf(t, "app run: unknown app '%s'\n", argv[2]);
+            t_printf(t, "  use 'app list' to see available apps\n");
+        }
+        return;
+    }
+    if (!strcmp(sub, "install")) {
+        if (argc < 3) { t_printf(t, "app install: missing URL or app name\n"); t_printf(t, "  usage: app install <url>\n"); return; }
+        const char *url = argv[2];
+        t_printf(t, "Downloading app from %s ...\n", url);
+        if (!net_present) { t_printf(t, "app install: no network device\n"); return; }
+        if (net_dhcp_state != 2 || !net_ip) { t_printf(t, "app install: network not ready\n"); return; }
+        static uint8_t dlbuf[1024 * 1024];
+        int n = net_http_get(url, dlbuf, sizeof(dlbuf));
+        if (n <= 0) { t_printf(t, "app install: download failed (%d)\n", n); return; }
+        /* derive filename from URL */
+        char name[64] = "app.elf";
+        const char *slash = strrchr(url, '/');
+        if (slash && slash[1]) { snprintf(name, sizeof(name), "%s", slash + 1); }
+        /* ensure /usr/bin exists */
+        kfs_mkdir("/usr"); kfs_mkdir("/usr/bin");
+        char path[128]; snprintf(path, sizeof(path), "/usr/bin/%s", name);
+        if (kfs_write(path, dlbuf, (uint32_t)n) == 0) {
+            t_printf(t, "app install: saved %d bytes to %s\n", n, path);
+        } else {
+            t_printf(t, "app install: failed to save file\n");
+        }
+        return;
+    }
+    if (!strcmp(sub, "remove") || !strcmp(sub, "uninstall")) {
+        if (argc < 3) { t_printf(t, "app remove: missing app name\n"); return; }
+        char path[128]; snprintf(path, sizeof(path), "/usr/bin/%s", argv[2]);
+        if (kfs_exists(path)) {
+            if (kfs_unlink(path) == 0) t_printf(t, "app remove: removed %s\n", argv[2]);
+            else t_printf(t, "app remove: failed\n");
+        } else {
+            t_printf(t, "app remove: %s not found in /usr/bin/\n", argv[2]);
+        }
+        return;
+    }
+    if (!strcmp(sub, "info")) {
+        if (argc < 3) { t_printf(t, "app info: missing app name\n"); return; }
+        if (!strcmp(argv[2], "browser")) {
+            t_printf(t, "Name: browser\nType: built-in\nDesc: native web browser (displays local HTML/text files)\n");
+        } else if (!strcmp(argv[2], "hello")) {
+            t_printf(t, "Name: hello\nType: built-in\nDesc: example native app (lists root files)\n");
+        } else {
+            char path[128]; snprintf(path, sizeof(path), "/usr/bin/%s", argv[2]);
+            int isdir = 0; uint32_t size = 0;
+            if (kfs_stat(path, &isdir, &size) == 0) {
+                t_printf(t, "Name: %s\nType: installed\nSize: %u bytes\nPath: %s\n", argv[2], size, path);
+            } else {
+                t_printf(t, "app info: %s not found\n", argv[2]);
+            }
+        }
+        return;
+    }
+    if (!strcmp(sub, "update")) {
+        t_printf(t, "app update: checking for app updates...\n");
+        t_printf(t, "app update: built-in apps are updated with 'airlink update'\n");
+        t_printf(t, "app update: installed apps in /usr/bin/ are managed manually\n");
+        return;
+    }
+    if (!strcmp(sub, "help")) {
+        t_printf(t, "app commands:\n");
+        t_printf(t, "  app list              list available apps\n");
+        t_printf(t, "  app run <name>        launch an app\n");
+        t_printf(t, "  app install <url>     download and install an app\n");
+        t_printf(t, "  app remove <name>     remove an installed app\n");
+        t_printf(t, "  app info <name>      show app details\n");
+        t_printf(t, "  app update           check for app updates\n");
+        return;
+    }
+    t_printf(t, "app: unknown subcommand '%s' (try 'app help')\n", sub);
+}
+
 /* ---------------- execute ---------------- */
 static void execute(Term *t, const char *line) {
     char buf[512];
@@ -308,6 +413,7 @@ static void execute(Term *t, const char *line) {
         t_printf(t, "  reboot  poweroff  logout  exit\n");
         t_printf(t, "  install   (shows how to install Airlink OS to a USB drive)\n");
         t_printf(t, "  airlink   update | version | help\n");
+    t_printf(t, "  app       list | run | install | remove | info | update\n");
     } else if (!strcmp(cmd, "clear")) {
         t->nlines = 0; t->scroll = 0;
     } else if (!strcmp(cmd, "echo")) {
@@ -422,6 +528,8 @@ static void execute(Term *t, const char *line) {
         power_request("logout"); t_printf(t, "Logging out...\n");
     } else if (!strcmp(cmd, "airlink")) {
         cmd_airlink(t, argc, argv);
+    } else if (!strcmp(cmd, "app") || !strcmp(cmd, "apps")) {
+        cmd_app(t, argc, argv);
     } else if (!strcmp(cmd, "install")) {
         t_printf(t, "Airlink OS disk support:\n");
         if (ata_present_flag()) {
