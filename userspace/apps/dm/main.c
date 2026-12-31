@@ -155,7 +155,7 @@ static void draw_login(int w, int h, long long now) {
         int x = cx + pad + i * (chipw + gap), yy = y + 152;
         int selected = i == sel;
         int hov = hit(mouse_x, mouse_y, x, yy, chipw, chiph) || selected;
-        rrect(&cv, (float)x, (float)yy, (float)chipw, (float)chiph, 12, selected ? rgba(123, 108, 255, 40) : (hov ? C_SURFACE3 : C_SURFACE2));
+        rrect(&cv, (float)x, (float)yy, (float)chipw, (float)chiph, 12, selected ? rgba(10, 132, 255, 40) : (hov ? C_SURFACE3 : C_SURFACE2));
         if (selected) rrect_line(&cv, x + 0.5f, yy + 0.5f, chipw - 1, chiph - 1, 12, 1.5f, C_ACCENT);
         float avx = (float)x + 25, avy = (float)yy + 23;
         circle(&cv, avx, avy, 14, selected ? C_ACCENT : C_SURFACE3);

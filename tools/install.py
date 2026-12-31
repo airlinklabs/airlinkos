@@ -21,7 +21,7 @@ import subprocess
 import sys
 import time
 
-ISO_DEFAULT = os.path.join("out", "airlinkos-1.0-x86_64.iso")
+ISO_DEFAULT = os.path.join("out", "airlinkos-1.1-x86_64.iso")
 CHUNK = 4 * 1024 * 1024  # 4 MiB
 
 
@@ -51,8 +51,8 @@ def find_iso(arg):
         p = arg
     else:
         # search a few likely locations
-        candidates = [ISO_DEFAULT, "airlinkos-1.0-x86_64.iso",
-                      os.path.join("out", "airlinkos-1.0-x86_64.iso")]
+        candidates = [ISO_DEFAULT, "airlinkos-1.1-x86_64.iso",
+                      os.path.join("out", "airlinkos-1.1-x86_64.iso")]
         p = None
         for c in candidates:
             if os.path.isfile(c):

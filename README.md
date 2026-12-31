@@ -12,12 +12,23 @@ loader.
   GPUs (including RTX 40 series) because the firmware sets up the display.
 - PS/2 keyboard and mouse driver.
 - Intel HDA audio driver with volume / mute / test tone.
-- Intel e1000 network driver plus an own ARP / IPv4 / ICMP / UDP / DHCP / DNS
+- Intel e1000 network driver plus an own ARP / IPv4 / TCP / ICMP / UDP / DHCP / DNS
   stack.
 - In-memory ramfs (AIMG image delivered as a Multiboot2 module), plus a persistent disk filesystem.
 - Graphical display manager with password login (default user `airlink`,
   password `airlink`; also `root` / `airlink`).
-- Desktop session: terminal, files, settings, panel, power menu.
+- macOS-style desktop session: translucent menu bar, Dock with active indicators,
+  traffic-light window controls (close, minimize, zoom), centered titles.
+- Desktop apps: Browser (http:// pages and local files, address bar, back/
+  forward/reload, scrolling), Terminal, Files (sidebar places, new folder, new
+  file, delete, text viewer), TextEdit (text editor with open/save), Calculator,
+  Settings (Display, Sound, Network, Graphics, Users/password, About).
+- Keyboard shortcuts: Ctrl+Alt+T/F/E/C/S/B open Terminal, Files, TextEdit,
+  Calculator, Settings and Browser; Ctrl+Alt+W closes the active window; Ctrl+Alt+M
+  minimizes it; Alt+F4 also closes the active window.
+- Airlink Shell built-ins: ls, cd, pwd, cat, mkdir, touch, rm, cp, mv, head,
+  tail, grep, wc, tree, find, stat, sleep, echo with > and >> redirection,
+  plus system, network, audio and update commands.
 
 Airlink OS is a **live** system: it runs entirely from the boot image / RAM and
 needs no hard disk.
@@ -30,7 +41,7 @@ Build the from-scratch kernel ISO:
 bash tools/build_iso.sh
 ```
 
-The ready ISO is written to `out/airlinkos-1.0-x86_64.iso`.
+The ready ISO is written to `out/airlinkos-1.1-x86_64.iso`.
 
 Required tools: gcc, grub-mkrescue, python3.
 
@@ -50,7 +61,7 @@ powershell -ExecutionPolicy Bypass -File tools/install.ps1
 Or run the cross-platform Python installer directly:
 
 ```bash
-python3 tools/install.py out/airlinkos-1.0-x86_64.iso
+python3 tools/install.py out/airlinkos-1.1-x86_64.iso
 ```
 
 The installer lists detected drives, asks you to confirm the target, writes the
@@ -62,7 +73,7 @@ Then boot the target PC from the USB drive.
 ## Run in QEMU (for testing)
 
 ```bash
-qemu-system-x86_64 -m 512 -cdrom out/airlinkos-1.0-x86_64.iso \
+qemu-system-x86_64 -m 512 -cdrom out/airlinkos-1.1-x86_64.iso \
   -vga std -usb -device usb-tablet -netdev user,id=n -device e1000,netdev=n \
   -audiodev pa,id=a -device intel-hda -device hda-duplex,audiodev=a
 ```

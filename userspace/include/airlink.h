@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#define AIRLINK_VERSION "1.0"
+#define AIRLINK_VERSION "1.1"
 #define AIRLINK_CODENAME "Nova"
 #define AIRLINK_NAME "Airlink OS"
 #define AIRLINK_SHARE "/usr/share/airlink"
@@ -19,21 +19,21 @@
 /* Palette (ARGB) */
 #define C_BLACK   0xFF000000
 #define C_WHITE   0xFFFFFFFF
-#define C_BG      0xFF0E0E13
-#define C_SURFACE 0xFF17171E
-#define C_SURFACE2 0xFF20202A
-#define C_SURFACE3 0xFF2A2A36
-#define C_BORDER  0xFF2E2E3C
-#define C_TEXT    0xFFF3F1F6
-#define C_MUTED   0xFF9B99A8
-#define C_DIM     0xFF6E6C7C
-#define C_ACCENT  0xFF7B6CFF
-#define C_ACCENT_HI 0xFF9A8EFF
-#define C_ACCENT_DIM 0xFF3A3380
-#define C_DANGER  0xFFF0666B
-#define C_GREEN   0xFF3DDC97
-#define C_YELLOW  0xFFF5C451
-#define C_TERM_BG 0xFF0C0C11
+#define C_BG      0xFF0B0B0E
+#define C_SURFACE 0xFF1C1C1E
+#define C_SURFACE2 0xFF2C2C2E
+#define C_SURFACE3 0xFF3A3A3C
+#define C_BORDER  0xFF48484A
+#define C_TEXT    0xFFF5F5F7
+#define C_MUTED   0xFFA1A1A6
+#define C_DIM     0xFF6E6E73
+#define C_ACCENT  0xFF0A84FF
+#define C_ACCENT_HI 0xFF409CFF
+#define C_ACCENT_DIM 0xFF0A3F77
+#define C_DANGER  0xFFFF453A
+#define C_GREEN   0xFF30D158
+#define C_YELLOW  0xFFFFD60A
+#define C_TERM_BG 0xFF0B0B0D
 
 static inline uint32_t rgba(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
     return ((uint32_t)a << 24) | ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;

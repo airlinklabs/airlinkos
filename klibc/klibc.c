@@ -291,7 +291,7 @@ int power_take_request(char *out, int n) {
 int uname(struct utsname *u) {
     snprintf(u->sysname, sizeof(u->sysname), "AirlinkOS");
     snprintf(u->nodename, sizeof(u->nodename), "airlink");
-    snprintf(u->release, sizeof(u->release), "1.0-Nova");
+    snprintf(u->release, sizeof(u->release), "1.1-Nova");
     snprintf(u->version, sizeof(u->version), "#1 AIRLINK x86_64");
     snprintf(u->machine, sizeof(u->machine), "x86_64");
     return 0;

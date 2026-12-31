@@ -4,7 +4,7 @@ import json, os, socket, subprocess, sys, time
 from PIL import Image
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ISO = sys.argv[1] if len(sys.argv) > 1 else os.path.join(BASE, "out", "airlinkos-1.0-x86_64.iso")
+ISO = sys.argv[1] if len(sys.argv) > 1 else os.path.join(BASE, "out", "airlinkos-1.1-x86_64.iso")
 OUT = sys.argv[2] if len(sys.argv) > 2 else os.path.join(BASE, "build", "shots2")
 MODE = sys.argv[3] if len(sys.argv) > 3 else "boot"
 os.makedirs(OUT, exist_ok=True)

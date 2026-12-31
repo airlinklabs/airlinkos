@@ -22,10 +22,21 @@ typedef struct {
     int nhist, histpos;
     int scroll;
     int cols, rows;
+    char *cap; int cap_len, cap_max;
 } Term;
 
 /* ---------------- output ---------------- */
 static void t_line(Term *t, const char *s) {
+    if (t->cap) {
+        int l = (int)strlen(s);
+        if (t->cap_len + l + 1 < t->cap_max) {
+            memcpy(t->cap + t->cap_len, s, (size_t)l);
+            t->cap_len += l;
+            t->cap[t->cap_len++] = '\n';
+            t->cap[t->cap_len] = 0;
+        }
+        return;
+    }
     if (t->nlines >= MAXLINES) {
         memmove(t->lines[0], t->lines[1], sizeof(t->lines[0]) * (MAXLINES - 1));
         t->nlines = MAXLINES - 1;
@@ -180,7 +191,7 @@ static void cmd_ping(Term *t, const char *host) {
         if (seq < 4) ktime_sleep_ms(200);
     }
     t_printf(t, "--- %s ping statistics ---\n%d packets transmitted, %d received, %d%% packet loss\n", host, sent, got, sent ? (sent - got) * 100 / sent : 0);
-    if (got) t_printf(t, "rtt min/avg/max = %d/%.1f/%d ms\n", rmin, (double)rsum / got, rmax);
+    if (got) t_printf(t, "rtt min/avg/max = %d/%d.%d/%d ms\n", rmin, rsum / got, (rsum % got) * 10 / got, rmax);
 }
 
 /* ---------------- gpu / graphics ---------------- */
@@ -318,6 +329,8 @@ static void cmd_app(Term *t, int argc, char **argv) {
         t_printf(t, "Built-in apps:\n");
         t_printf(t, "  browser   native web browser (displays local files)\n");
         t_printf(t, "  hello     example native app (lists root files)\n");
+        t_printf(t, "Desktop apps (open from the Dock or Ctrl+Alt+T/F/E/C/S):\n");
+        t_printf(t, "  Terminal  Files  TextEdit  Calculator  Settings\n");
         t_printf(t, "Installed apps in /usr/bin/:\n");
         KDirEnt ents[64];
         int n = kfs_list("/usr/bin", ents, 64);
@@ -418,8 +431,277 @@ static void cmd_app(Term *t, int argc, char **argv) {
     t_printf(t, "app: unknown subcommand '%s' (try 'app help')\n", sub);
 }
 
+/* ---------------- file helpers ---------------- */
+static int copy_file_path(const char *src, const char *dst) {
+    int isdir = 0; uint32_t size = 0;
+    if (kfs_stat(src, &isdir, &size) != 0) return -1;
+    if (isdir) return -2;
+    if (size > 4 * 1024 * 1024) return -1;
+    char *buf = (char *)malloc(size + 1);
+    if (!buf) return -1;
+    int n = kfs_read(src, buf, size);
+    if (n < 0) { free(buf); return -1; }
+    int rc = kfs_write(dst, buf, (uint32_t)n);
+    free(buf);
+    return rc;
+}
+static int copy_tree_path(const char *src, const char *dst) {
+    int isdir = 0; uint32_t size = 0;
+    if (kfs_stat(src, &isdir, &size) != 0) return -1;
+    if (!isdir) return copy_file_path(src, dst);
+    if (kfs_mkdir(dst) != 0) {
+        int d2 = 0;
+        if (kfs_stat(dst, &d2, NULL) != 0 || !d2) return -1;
+    }
+    KDirEnt *list = (KDirEnt *)malloc(sizeof(KDirEnt) * 160);
+    if (!list) return -1;
+    int n = kfs_list(src, list, 160);
+    int rc = 0;
+    for (int i = 0; i < n; i++) {
+        if (!strcmp(list[i].name, ".") || !strcmp(list[i].name, "..")) continue;
+        char s2[1024], d2[1024];
+        snprintf(s2, sizeof(s2), "%s/%s", src, list[i].name);
+        snprintf(d2, sizeof(d2), "%s/%s", dst, list[i].name);
+        if (copy_tree_path(s2, d2) != 0) { rc = -1; break; }
+    }
+    free(list);
+    return rc;
+}
+static int is_dst_dir(const char *path) {
+    int isdir = 0;
+    return kfs_stat(path, &isdir, NULL) == 0 && isdir;
+}
+static void resolve_dst(Term *t, const char *src, const char *dstarg, char *out, size_t outn) {
+    char dst[1024];
+    kfs_normalize(t->cwd, dstarg, dst, sizeof(dst));
+    if (is_dst_dir(dst)) snprintf(out, outn, "%s/%s", dst, base_name(src));
+    else snprintf(out, outn, "%s", dst);
+}
+static void cmd_cp(Term *t, int argc, char **argv, int move) {
+    const char *name = move ? "mv" : "cp";
+    if (argc < 3) { t_printf(t, "%s: usage: %s <source> <destination>\n", name, name); return; }
+    char src[1024], dst[1024];
+    kfs_normalize(t->cwd, argv[1], src, sizeof(src));
+    int isdir = 0;
+    if (kfs_stat(src, &isdir, NULL) != 0) { t_printf(t, "%s: %s: No such file or directory\n", name, argv[1]); return; }
+    resolve_dst(t, src, argv[2], dst, sizeof(dst));
+    if (!strcmp(src, dst)) { t_printf(t, "%s: %s and %s are the same file\n", name, argv[1], argv[2]); return; }
+    if (copy_tree_path(src, dst) != 0) { t_printf(t, "%s: cannot %s '%s'\n", name, move ? "move" : "copy", argv[1]); return; }
+    if (move && rm_rf(src) != 0) t_printf(t, "mv: copied but could not remove '%s'\n", argv[1]);
+}
+static char *read_whole_file(Term *t, const char *arg, int *out_len) {
+    char full[1024]; kfs_normalize(t->cwd, arg, full, sizeof(full));
+    int isdir = 0; uint32_t size = 0;
+    if (kfs_stat(full, &isdir, &size) != 0) { t_printf(t, "%s: No such file or directory\n", arg); return NULL; }
+    if (isdir) { t_printf(t, "%s: Is a directory\n", arg); return NULL; }
+    if (size > 1024 * 1024) { t_printf(t, "%s: file is too large\n", arg); return NULL; }
+    char *data = (char *)malloc(size + 1);
+    if (!data) return NULL;
+    int n = kfs_read(full, data, size);
+    if (n < 0) { t_printf(t, "%s: cannot read\n", arg); free(data); return NULL; }
+    data[n] = 0;
+    *out_len = n;
+    return data;
+}
+static void cmd_headtail(Term *t, int argc, char **argv, int tail) {
+    const char *name = tail ? "tail" : "head";
+    int count = 10;
+    const char *file = NULL;
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "-n") && i + 1 < argc) count = atoi(argv[++i]);
+        else if (argv[i][0] == '-' && argv[i][1] && isdigit((unsigned char)argv[i][1])) count = atoi(argv[i] + 1);
+        else file = argv[i];
+    }
+    if (!file) { t_printf(t, "%s: missing file name\n", name); return; }
+    if (count < 0) count = 0;
+    int len = 0;
+    char *data = read_whole_file(t, file, &len);
+    if (!data) return;
+    int total = 0;
+    for (int i = 0; i < len; i++) if (data[i] == '\n') total++;
+    if (len > 0 && data[len - 1] != '\n') total++;
+    int first = 0, last = total;
+    if (tail) { first = total - count; if (first < 0) first = 0; }
+    else { last = count; if (last > total) last = total; }
+    int line = 0, start = 0;
+    for (int i = 0; i <= len; i++) {
+        if (i == len || data[i] == '\n') {
+            if (i == len && start == len) break;
+            if (line >= first && line < last) {
+                int n = i - start;
+                char *tmp = (char *)malloc((size_t)n + 1);
+                if (tmp) { memcpy(tmp, data + start, (size_t)n); tmp[n] = 0; t_printf(t, "%s\n", tmp); free(tmp); }
+            }
+            line++; start = i + 1;
+            if (line >= last && !tail) break;
+        }
+    }
+    free(data);
+}
+static int ci_find(const char *hay, const char *needle, int ci) {
+    size_t nl = strlen(needle);
+    if (nl == 0) return 1;
+    for (size_t i = 0; hay[i]; i++) {
+        size_t j = 0;
+        while (j < nl && hay[i + j]) {
+            char a = hay[i + j], b = needle[j];
+            if (ci) { if (a >= 'A' && a <= 'Z') a += 32; if (b >= 'A' && b <= 'Z') b += 32; }
+            if (a != b) break;
+            j++;
+        }
+        if (j == nl) return 1;
+    }
+    return 0;
+}
+static void cmd_grep(Term *t, int argc, char **argv) {
+    int ci = 0, num = 0;
+    const char *pat = NULL, *file = NULL;
+    for (int i = 1; i < argc; i++) {
+        if (argv[i][0] == '-' && argv[i][1]) {
+            for (int k = 1; argv[i][k]; k++) { if (argv[i][k] == 'i') ci = 1; else if (argv[i][k] == 'n') num = 1; }
+        } else if (!pat) pat = argv[i];
+        else if (!file) file = argv[i];
+    }
+    if (!pat || !file) { t_printf(t, "grep: usage: grep [-i] [-n] <pattern> <file>\n"); return; }
+    int len = 0;
+    char *data = read_whole_file(t, file, &len);
+    if (!data) return;
+    int line = 1, start = 0;
+    for (int i = 0; i <= len; i++) {
+        if (i == len || data[i] == '\n') {
+            if (i == len && start == len) break;
+            int n = i - start;
+            char *tmp = (char *)malloc((size_t)n + 1);
+            if (tmp) {
+                memcpy(tmp, data + start, (size_t)n); tmp[n] = 0;
+                if (ci_find(tmp, pat, ci)) {
+                    if (num) t_printf(t, "%d:%s\n", line, tmp);
+                    else t_printf(t, "%s\n", tmp);
+                }
+                free(tmp);
+            }
+            line++; start = i + 1;
+        }
+    }
+    free(data);
+}
+static void cmd_wc(Term *t, int argc, char **argv) {
+    int fl = 0, fw = 0, fc = 0, any = 0;
+    const char *file = NULL;
+    for (int i = 1; i < argc; i++) {
+        if (argv[i][0] == '-' && argv[i][1]) {
+            for (int k = 1; argv[i][k]; k++) {
+                if (argv[i][k] == 'l') { fl = 1; any = 1; }
+                else if (argv[i][k] == 'w') { fw = 1; any = 1; }
+                else if (argv[i][k] == 'c') { fc = 1; any = 1; }
+            }
+        } else file = argv[i];
+    }
+    if (!file) { t_printf(t, "wc: missing file name\n"); return; }
+    if (!any) { fl = fw = fc = 1; }
+    int len = 0;
+    char *data = read_whole_file(t, file, &len);
+    if (!data) return;
+    int lines = 0, words = 0, inword = 0;
+    for (int i = 0; i < len; i++) {
+        char ch = data[i];
+        if (ch == '\n') lines++;
+        if (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r') inword = 0;
+        else if (!inword) { inword = 1; words++; }
+    }
+    char out[160] = "";
+    if (fl) { char b[32]; snprintf(b, sizeof(b), "%s%d", out[0] ? " " : "", lines); strncat(out, b, sizeof(out) - strlen(out) - 1); }
+    if (fw) { char b[32]; snprintf(b, sizeof(b), "%s%d", out[0] ? " " : "", words); strncat(out, b, sizeof(out) - strlen(out) - 1); }
+    if (fc) { char b[32]; snprintf(b, sizeof(b), "%s%d", out[0] ? " " : "", len); strncat(out, b, sizeof(out) - strlen(out) - 1); }
+    t_printf(t, "%s %s\n", out, file);
+    free(data);
+}
+static void tree_rec(Term *t, const char *path, const char *prefix, int depth, int *ndirs, int *nfiles) {
+    if (depth > 4) return;
+    KDirEnt *list = (KDirEnt *)malloc(sizeof(KDirEnt) * 160);
+    if (!list) return;
+    int n = kfs_list(path, list, 160);
+    int shown = 0, seen = 0;
+    for (int i = 0; i < n; i++) {
+        if (!strcmp(list[i].name, ".") || !strcmp(list[i].name, "..") || list[i].name[0] == '.') continue;
+        shown++;
+    }
+    for (int i = 0; i < n; i++) {
+        if (!strcmp(list[i].name, ".") || !strcmp(list[i].name, "..") || list[i].name[0] == '.') continue;
+        seen++;
+        int last = seen == shown;
+        char sub[1024]; snprintf(sub, sizeof(sub), "%s/%s", path, list[i].name);
+        char pre[512]; snprintf(pre, sizeof(pre), "%s%s", prefix, last ? "`-- " : "|-- ");
+        t_printf(t, "%s%s%s\n", pre, list[i].name, list[i].isdir ? "/" : "");
+        if (list[i].isdir) {
+            (*ndirs)++;
+            char np[512]; snprintf(np, sizeof(np), "%s%s", prefix, last ? "    " : "|   ");
+            tree_rec(t, sub, np, depth + 1, ndirs, nfiles);
+        } else (*nfiles)++;
+    }
+    free(list);
+}
+static void cmd_tree(Term *t, const char *arg) {
+    char full[1024];
+    kfs_normalize(t->cwd, arg ? arg : ".", full, sizeof(full));
+    int isdir = 0;
+    if (kfs_stat(full, &isdir, NULL) != 0) { t_printf(t, "tree: %s: No such file or directory\n", arg ? arg : "."); return; }
+    t_printf(t, "%s\n", full);
+    int nd = 0, nf = 0;
+    if (isdir) tree_rec(t, full, "", 0, &nd, &nf);
+    t_printf(t, "\n%d directories, %d files\n", nd, nf);
+}
+static int glob_match(const char *pat, const char *str) {
+    if (*pat == 0) return *str == 0;
+    if (*pat == '*') {
+        if (glob_match(pat + 1, str)) return 1;
+        if (*str && glob_match(pat, str + 1)) return 1;
+        return 0;
+    }
+    if (*pat == '?') return *str && glob_match(pat + 1, str + 1);
+    if (*pat != *str) return 0;
+    return glob_match(pat + 1, str + 1);
+}
+static void find_rec(Term *t, const char *path, const char *pat, int depth) {
+    if (depth > 8) return;
+    KDirEnt *list = (KDirEnt *)malloc(sizeof(KDirEnt) * 160);
+    if (!list) return;
+    int n = kfs_list(path, list, 160);
+    for (int i = 0; i < n; i++) {
+        if (!strcmp(list[i].name, ".") || !strcmp(list[i].name, "..")) continue;
+        char sub[1024]; snprintf(sub, sizeof(sub), "%s/%s", path, list[i].name);
+        if (glob_match(pat, list[i].name)) t_printf(t, "%s%s\n", sub, list[i].isdir ? "/" : "");
+        if (list[i].isdir) find_rec(t, sub, pat, depth + 1);
+    }
+    free(list);
+}
+static void cmd_find(Term *t, int argc, char **argv) {
+    const char *patharg = ".";
+    const char *pat = "*";
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "-name") && i + 1 < argc) pat = argv[++i];
+        else patharg = argv[i];
+    }
+    char full[1024];
+    kfs_normalize(t->cwd, patharg, full, sizeof(full));
+    int isdir = 0;
+    if (kfs_stat(full, &isdir, NULL) != 0) { t_printf(t, "find: '%s': No such file or directory\n", patharg); return; }
+    if (!isdir) { t_printf(t, "%s\n", full); return; }
+    find_rec(t, full, pat, 0);
+}
+static void cmd_stat(Term *t, const char *arg) {
+    if (!arg) { t_printf(t, "stat: missing file name\n"); return; }
+    char full[1024];
+    kfs_normalize(t->cwd, arg, full, sizeof(full));
+    int isdir = 0; uint32_t size = 0;
+    if (kfs_stat(full, &isdir, &size) != 0) { t_printf(t, "stat: cannot stat '%s': No such file or directory\n", arg); return; }
+    t_printf(t, "  File: %s\n", full);
+    t_printf(t, "  Type: %s\n", isdir ? "directory" : "regular file");
+    t_printf(t, "  Size: %u bytes\n", size);
+}
+
 /* ---------------- execute ---------------- */
-static void execute(Term *t, const char *line) {
+static void execute_core(Term *t, const char *line) {
     char buf[512];
     snprintf(buf, sizeof(buf), "%s", line);
     char *argv[24]; int argc = 0;
@@ -430,9 +712,12 @@ static void execute(Term *t, const char *line) {
     if (!strcmp(cmd, "help")) {
         t_printf(t, "Airlink Shell - built-in commands:\n");
         t_printf(t, "  help  clear  echo  ls [-l]  cd  pwd  cat  mkdir  touch  rm [-r]  history\n");
-        t_printf(t, "  uname  whoami  id  hostname  date  uptime  free  ps  gpu  sysinfo  neofetch\n");
+        t_printf(t, "  cp <src> <dst>  mv <src> <dst>  head/tail [-n N] <file>  grep [-i] [-n] <pat> <file>\n");
+        t_printf(t, "  wc [-l|-w|-c] <file>  tree [dir]  find [dir] [-name pat]  stat <path>  sleep <sec>\n");
+        t_printf(t, "  uname  whoami  id  hostname  date  uptime  free  ps  df  gpu  sysinfo  neofetch\n");
         t_printf(t, "  ip  ping <host|ip>  audio [vol N|mute|unmute|test]  play\n");
         t_printf(t, "  reboot  poweroff  logout  exit\n");
+        t_printf(t, "  Use > or >> to write command output to a file: echo hi > note.txt\n");
         t_printf(t, "  install   (shows how to install Airlink OS to a USB drive)\n");
         t_printf(t, "  airlink   update | version | help\n");
     t_printf(t, "  app       list | run | install | remove | info | update\n");
@@ -476,14 +761,19 @@ static void execute(Term *t, const char *line) {
         char full[1024]; kfs_normalize(t->cwd, argv[1], full, sizeof(full));
         if (!kfs_exists(full) && kfs_write(full, "", 0) != 0) t_printf(t, "touch: %s: cannot create file\n", argv[1]);
     } else if (!strcmp(cmd, "rm")) {
-        int rec = 0; const char *target = NULL;
-        for (int i = 1; i < argc; i++) { if (!strcmp(argv[i], "-r") || !strcmp(argv[i], "-rf") || !strcmp(argv[i], "-fr")) rec = 1; else target = argv[i]; }
-        if (!target) { t_printf(t, "rm: missing file name\n"); return; }
-        char full[1024]; kfs_normalize(t->cwd, target, full, sizeof(full));
-        int isdir = 0; uint32_t size = 0;
-        if (kfs_stat(full, &isdir, &size) != 0) { t_printf(t, "rm: %s: No such file or directory\n", target); return; }
-        int rc = isdir ? (rec ? rm_rf(full) : kfs_unlink(full)) : kfs_unlink(full);
-        if (rc != 0) t_printf(t, "rm: %s: %s\n", target, isdir ? "Is a directory (use -r)" : "cannot remove");
+        int rec = 0, any = 0;
+        for (int i = 1; i < argc; i++) { if (!strcmp(argv[i], "-r") || !strcmp(argv[i], "-rf") || !strcmp(argv[i], "-fr")) rec = 1; }
+        for (int i = 1; i < argc; i++) {
+            if (!strcmp(argv[i], "-r") || !strcmp(argv[i], "-rf") || !strcmp(argv[i], "-fr")) continue;
+            const char *target = argv[i];
+            any = 1;
+            char full[1024]; kfs_normalize(t->cwd, target, full, sizeof(full));
+            int isdir = 0; uint32_t size = 0;
+            if (kfs_stat(full, &isdir, &size) != 0) { t_printf(t, "rm: %s: No such file or directory\n", target); continue; }
+            int rc = isdir ? (rec ? rm_rf(full) : kfs_unlink(full)) : kfs_unlink(full);
+            if (rc != 0) t_printf(t, "rm: %s: %s\n", target, isdir ? "Is a directory (use -r)" : "cannot remove");
+        }
+        if (!any) t_printf(t, "rm: missing file name\n");
     } else if (!strcmp(cmd, "history")) {
         for (int i = 0; i < t->nhist; i++) t_printf(t, "%4d  %s\n", i + 1, t->hist[i]);
     } else if (!strcmp(cmd, "uname")) {
@@ -561,12 +851,86 @@ static void execute(Term *t, const char *line) {
             t_printf(t, "  no disk detected\n");
         }
         t_printf(t, "To flash to a USB drive from another computer:\n");
-        t_printf(t, "  python3 tools/install.py out/airlinkos-1.0-x86_64.iso\n");
+        t_printf(t, "  python3 tools/install.py out/airlinkos-1.1-x86_64.iso\n");
         t_printf(t, "Files you create are saved to disk and persist across reboots.\n");
+    } else if (!strcmp(cmd, "cp")) {
+        cmd_cp(t, argc, argv, 0);
+    } else if (!strcmp(cmd, "mv")) {
+        cmd_cp(t, argc, argv, 1);
+    } else if (!strcmp(cmd, "head")) {
+        cmd_headtail(t, argc, argv, 0);
+    } else if (!strcmp(cmd, "tail")) {
+        cmd_headtail(t, argc, argv, 1);
+    } else if (!strcmp(cmd, "grep")) {
+        cmd_grep(t, argc, argv);
+    } else if (!strcmp(cmd, "wc")) {
+        cmd_wc(t, argc, argv);
+    } else if (!strcmp(cmd, "tree")) {
+        cmd_tree(t, argc > 1 ? argv[1] : NULL);
+    } else if (!strcmp(cmd, "find")) {
+        cmd_find(t, argc, argv);
+    } else if (!strcmp(cmd, "stat")) {
+        cmd_stat(t, argc > 1 ? argv[1] : NULL);
+    } else if (!strcmp(cmd, "sleep")) {
+        int sec = argc > 1 ? atoi(argv[1]) : 1;
+        if (sec < 0) sec = 0;
+        if (sec > 60) sec = 60;
+        ktime_sleep_ms((uint64_t)sec * 1000);
     } else {
         t_printf(t, "ash: %s: command not found (try 'help')\n", cmd);
     }
     t->scroll = 0;
+}
+
+/* redirection: cmd > file  or  cmd >> file */
+static void execute(Term *t, const char *line) {
+    char work[512];
+    snprintf(work, sizeof(work), "%s", line);
+    char *gt = strchr(work, '>');
+    if (!gt) { execute_core(t, line); return; }
+    int append = (gt[1] == '>');
+    *gt = 0;
+    char *target = append ? gt + 2 : gt + 1;
+    while (*target == ' ' || *target == '\t') target++;
+    size_t tl = strlen(target);
+    while (tl && (target[tl - 1] == ' ' || target[tl - 1] == '\t' || target[tl - 1] == '\r' || target[tl - 1] == '\n')) target[--tl] = 0;
+    size_t cl = strlen(work);
+    while (cl && (work[cl - 1] == ' ' || work[cl - 1] == '\t')) work[--cl] = 0;
+    if (!work[0]) { t_printf(t, "ash: missing command before '>'\n"); return; }
+    if (!target[0]) { t_printf(t, "ash: missing file name after '>'\n"); return; }
+    int capmax = 256 * 1024;
+    char *cap = (char *)malloc(capmax);
+    if (!cap) { t_printf(t, "ash: out of memory\n"); return; }
+    cap[0] = 0;
+    t->cap = cap; t->cap_len = 0; t->cap_max = capmax;
+    execute_core(t, work);
+    t->cap = NULL;
+    int caplen = t->cap_len;
+    char full[1024];
+    kfs_normalize(t->cwd, target, full, sizeof(full));
+    int rc;
+    if (append) {
+        int isdir = 0; uint32_t oldsz = 0;
+        if (kfs_stat(full, &isdir, &oldsz) == 0 && !isdir) {
+            if (oldsz + (uint32_t)caplen > 512 * 1024) { t_printf(t, "ash: %s: file too large\n", target); free(cap); return; }
+            char *old = (char *)malloc(oldsz + 1);
+            if (!old) { free(cap); return; }
+            int on = kfs_read(full, old, oldsz);
+            if (on < 0) on = 0;
+            char *comb = (char *)malloc((size_t)on + (size_t)caplen + 1);
+            if (!comb) { free(old); free(cap); return; }
+            memcpy(comb, old, (size_t)on);
+            memcpy(comb + on, cap, (size_t)caplen);
+            rc = kfs_write(full, comb, (uint32_t)(on + caplen));
+            free(comb); free(old);
+        } else {
+            rc = kfs_write(full, cap, (uint32_t)caplen);
+        }
+    } else {
+        rc = kfs_write(full, cap, (uint32_t)caplen);
+    }
+    free(cap);
+    if (rc != 0) t_printf(t, "ash: %s: cannot write file\n", target);
 }
 
 /* ---------------- background command threads ---------------- */
@@ -708,7 +1072,7 @@ static void term_draw(void *st, Cv *c, int x, int y, int w, int h, int focused) 
     if (t->scroll > 0) {
         char msg[64]; snprintf(msg, sizeof(msg), " scrolled up %d lines ", t->scroll);
         int mw = text_w(F_SANS, 11, msg);
-        rrect(c, (float)(x + w - mw - 24), (float)(y + 8), (float)(mw + 12), 20, 6, rgba(123, 108, 255, 220));
+        rrect(c, (float)(x + w - mw - 24), (float)(y + 8), (float)(mw + 12), 20, 6, rgba(10, 132, 255, 220));
         text(c, F_SANS, 11, x + w - mw - 18, y + 12, C_WHITE, msg);
     }
 }

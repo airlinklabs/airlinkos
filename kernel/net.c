@@ -1560,12 +1560,21 @@ int net_http_get(const char *url, void *buf, int maxsize) {
         const char *path = strchr(host, '/');
 
         char hostname[128];
+        uint16_t port = 80;
 
         if (path) { int hl = path - host; if (hl > 127) hl = 127; memcpy(hostname, host, hl); hostname[hl] = 0; }
 
         else { strcpy(hostname, host); path = "/"; }
 
         if (!path || !*path) path = "/";
+
+        /* optional :port in the host part */
+        char *colon = strchr(hostname, ':');
+        if (colon) {
+            int pv = atoi(colon + 1);
+            if (pv > 0 && pv < 65536) port = (uint16_t)pv;
+            *colon = 0;
+        }
 
         /* resolve host */
 
@@ -1575,7 +1584,7 @@ int net_http_get(const char *url, void *buf, int maxsize) {
 
         /* connect */
 
-        if (tcp_connect(ip, 80) != 0) return -1;
+        if (tcp_connect(ip, port) != 0) return -1;
 
         /* send request */
 
