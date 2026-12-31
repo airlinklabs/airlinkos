@@ -1,6 +1,6 @@
 #!/bin/bash
 # Airlink OS - user-friendly USB installer (wrapper).
-# Flashes out/airlinkos-1.1-x86_64.iso to a USB drive.
+# Flashes out/airlinkos-1.2-x86_64.iso to a USB drive.
 set -e
 cd "$(dirname "$0")/.."
 if ! command -v python3 >/dev/null 2>&1; then

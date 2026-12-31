@@ -119,6 +119,13 @@ static void draw_power_menu(Cv *c, int w, int h) {
     text(c, F_SANS, 14, mx + 46, my + 52, C_TEXT, "Restart");
 }
 
+static void kbd_badge_text(char *buf, int n) {
+    snprintf(buf, n, "Keyboard: %s", input_layout_name(input_layout_id()));
+}
+static void cycle_keyboard_layout(void) {
+    int cnt = input_layout_count();
+    if (cnt > 0) input_set_layout((input_layout_id() + 1) % cnt);
+}
 static void draw_login(int w, int h, long long now) {
     draw_gradient_bg(&cv);
     int cw = w < 520 ? w - 24 : 440;
@@ -192,12 +199,22 @@ static void draw_login(int w, int h, long long now) {
     rrect(&cv, (float)bx, (float)by, (float)bw, (float)bh, 12, hov ? C_ACCENT_HI : C_ACCENT);
     text_center(&cv, F_BOLD, 15, bx + bw / 2, by + 13, C_WHITE, "Sign in");
 
-    text_center(&cv, F_SANS, 12, cx + cw / 2, y + 356, C_DIM, "Enter  to sign in     Tab  to switch user");
+    text_center(&cv, F_SANS, 12, cx + cw / 2, y + 356, C_DIM, "Enter  sign in    Tab  user    F2  keyboard layout");
 
     /* thin divider + hint */
     rect(&cv, cx + pad, y + 392, fw, 1, rgba(255, 255, 255, 14));
     text_center(&cv, F_SANS, 12, cx + cw / 2, y + 410, C_MUTED, "Default password for airlink and root: airlink");
     text_center(&cv, F_SANS, 11, cx + cw / 2, y + 432, C_DIM, "Airlink OS runs entirely from the live image");
+
+    /* keyboard layout badge (click or press F2 to cycle) */
+    {
+        char kb[80]; kbd_badge_text(kb, sizeof(kb));
+        int bw = text_w(F_SANS, 12, kb) + 22;
+        int bx = 24, by = h - 64;
+        int khov = hit(mouse_x, mouse_y, bx, by, bw, 26);
+        rrect(&cv, (float)bx, (float)by, (float)bw, 26, 8, khov ? rgba(255, 255, 255, 28) : rgba(255, 255, 255, 12));
+        text(&cv, F_SANS, 12, bx + 11, by + 6, rgba(243, 241, 246, 210), kb);
+    }
 
     /* footer */
     char ver[96];
@@ -234,6 +251,8 @@ static void handle_login_input(int w, int h) {
         } else if (e.key == ALK_TAB) {
             if (nusers > 0) sel = (sel + 1) % nusers;
             pass[0] = 0; passlen = 0; errmsg[0] = 0;
+        } else if (e.key == ALK_F1 + 1) {
+            cycle_keyboard_layout();
         } else if (e.key == ALK_ESCAPE) {
             pass[0] = 0; passlen = 0; errmsg[0] = 0; menu_open = 0;
         }
@@ -263,6 +282,9 @@ static void handle_login_input(int w, int h) {
             }
         }
         if (hit(mouse_x, mouse_y, cx + pad, cy + 286, cw - 2 * pad, 46)) { submit(); }
+        char kb[80]; kbd_badge_text(kb, sizeof(kb));
+        int bw = text_w(F_SANS, 12, kb) + 22;
+        if (hit(mouse_x, mouse_y, 24, h - 64, bw, 26)) { cycle_keyboard_layout(); return; }
     }
 }
 

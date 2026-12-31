@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#define AIRLINK_VERSION "1.1"
+#define AIRLINK_VERSION "1.2"
 #define AIRLINK_CODENAME "Nova"
 #define AIRLINK_NAME "Airlink OS"
 #define AIRLINK_SHARE "/usr/share/airlink"

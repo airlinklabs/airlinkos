@@ -7,7 +7,7 @@
 #include <stdarg.h>
 #include <stdbool.h>
 
-#define AIRLINK_VERSION "1.1"
+#define AIRLINK_VERSION "1.2"
 #define AIRLINK_CODENAME "Nova"
 #define AIRLINK_NAME "Airlink OS"
 

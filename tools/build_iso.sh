@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build Airlink OS (own kernel + built-in desktop) into out/airlinkos-1.1-x86_64.iso
+# Build Airlink OS (own kernel + built-in desktop) into out/airlinkos-1.2-x86_64.iso
 set -e
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 OUT=/tmp/airlink-build
@@ -33,6 +33,6 @@ cp "$OUT/aurora.img" "$ISO/boot/aurora.img"
 cp iso/boot/grub/grub.cfg "$ISO/boot/grub/grub.cfg"
 grub-mkrescue -o "$OUT/airlinkos.iso" "$ISO" >/dev/null 2>&1
 mkdir -p "$SRC/out"
-cp "$OUT/airlinkos.iso" "$SRC/out/airlinkos-1.1-x86_64.iso"
+cp "$OUT/airlinkos.iso" "$SRC/out/airlinkos-1.2-x86_64.iso"
 mkdir -p "$SRC/build"; cp "$OUT/airlinkos.elf" "$SRC/build/airlinkos.elf"
-ls -la "$SRC/out/airlinkos-1.1-x86_64.iso"
+ls -la "$SRC/out/airlinkos-1.2-x86_64.iso"

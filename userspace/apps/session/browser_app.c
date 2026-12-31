@@ -9,6 +9,11 @@
 
 #define BR_MAX (512 * 1024)
 #define BR_HIST 16
+#define BR_MAXLINKS 96
+#define BR_MAXHOT 128
+
+typedef struct { int start, end; char href[256]; } Link;
+typedef struct { int x, y, w, h, link; } BrHot;
 
 typedef struct {
     char url[512];
@@ -28,6 +33,11 @@ typedef struct {
     int vis_rows;
     char hist[BR_HIST][512];
     int nhist, hpos;
+    Link links[BR_MAXLINKS];
+    int nlinks;
+    int focus_link;
+    BrHot hotlinks[BR_MAXHOT];
+    int hot_n;
 } Browser;
 
 /* background fetch state (one browser window exists at a time) */
@@ -41,13 +51,14 @@ static const char *HOME_PAGE =
     "<h1>Airlink Browser</h1>"
     "<p>Type an address in the bar above and press Enter.</p>"
     "<h2>Web pages</h2>"
-    "<p>Use an http:// address. Example: http://example.com</p>"
+    "<p>Use an http:// address. Example: <a href=\"http://example.com\">http://example.com</a></p>"
     "<p>HTTPS is not supported by this kernel yet.</p>"
     "<h2>Local files</h2>"
-    "<p>/home/airlink/Documents/welcome.txt</p>"
-    "<p>/etc/airlink/users</p>"
+    "<p><a href=\"/home/airlink/Documents/welcome.txt\">welcome.txt</a></p>"
+    "<p><a href=\"/etc/airlink/users\">/etc/airlink/users</a></p>"
     "<h2>Tips</h2>"
     "<ul><li>Ctrl+L selects the address bar.</li>"
+    "<li>Tab selects a link. Enter opens it.</li>"
     "<li>Up and Down arrows scroll the page.</li>"
     "<li>Reload loads the page again.</li></ul>"
     "</body></html>";
@@ -75,6 +86,9 @@ static void page_newline(char *out, int *o, int cap, int extra) {
 static void set_page(Browser *b, const char *src, int len) {
     char *out = b->text;
     int cap = BR_MAX - 2, o = 0;
+    b->nlinks = 0;
+    b->focus_link = -1;
+    b->hot_n = 0;
     int ishtml = 0;
     for (int i = 0; i < len && i < 4096; i++) {
         if (src[i] == '<' && i + 1 < len && (isalpha((unsigned char)src[i + 1]) || src[i + 1] == '/' || src[i + 1] == '!')) { ishtml = 1; break; }
@@ -92,6 +106,8 @@ static void set_page(Browser *b, const char *src, int len) {
         return;
     }
     int i = 0;
+    int link_start = -1;
+    char pending_href[256] = "";
     while (i < len && o < cap) {
         char ch = src[i];
         if (ch == '<') {
@@ -111,8 +127,55 @@ static void set_page(Browser *b, const char *src, int len) {
                 j++;
             }
             tag[tl] = 0;
+            int astart = j;
             while (j < len && src[j] != '>') j++;
+            int aend = j;
             i = j < len ? j + 1 : len;
+            char href[256] = "";
+            if (!closing && !strcmp(tag, "a")) {
+                for (int k = astart; k + 4 < aend; k++) {
+                    if (ci_starts(src + k, aend - k, "href")) {
+                        int q = k + 4;
+                        while (q < aend && (src[q] == ' ' || src[q] == '\t' || src[q] == '\r' || src[q] == '\n')) q++;
+                        if (q < aend && src[q] == '=') {
+                            q++;
+                            while (q < aend && (src[q] == ' ' || src[q] == '\t')) q++;
+                            int hl = 0;
+                            if (q < aend && (src[q] == '"' || src[q] == '\'')) {
+                                char quote = src[q++];
+                                while (q < aend && src[q] != quote && hl < 255) href[hl++] = src[q++];
+                            } else {
+                                while (q < aend && src[q] != ' ' && src[q] != '\t' && src[q] != '\r' && src[q] != '\n' && hl < 255) href[hl++] = src[q++];
+                            }
+                            href[hl] = 0;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (!strcmp(tag, "a")) {
+                if (!closing) {
+                    if (href[0]) {
+                        link_start = o;
+                        snprintf(pending_href, sizeof(pending_href), "%s", href);
+                    } else {
+                        link_start = -1;
+                        pending_href[0] = 0;
+                    }
+                } else if (link_start >= 0) {
+                    int le = o;
+                    while (le > link_start && (out[le - 1] == ' ' || out[le - 1] == '\n')) le--;
+                    if (le > link_start && b->nlinks < BR_MAXLINKS) {
+                        Link *L = &b->links[b->nlinks++];
+                        L->start = link_start;
+                        L->end = le;
+                        snprintf(L->href, sizeof(L->href), "%s", pending_href);
+                    }
+                    link_start = -1;
+                    pending_href[0] = 0;
+                }
+                continue;
+            }
             if (!closing && (!strcmp(tag, "script") || !strcmp(tag, "style") || !strcmp(tag, "title"))) {
                 while (i < len) {
                     if (src[i] == '<' && i + 1 < len && src[i + 1] == '/') {
@@ -175,6 +238,16 @@ static void set_page(Browser *b, const char *src, int len) {
         else if (ch < 0) out[o++] = ch;
         i++;
     }
+    if (link_start >= 0) {
+        int le = o;
+        while (le > link_start && (out[le - 1] == ' ' || out[le - 1] == '\n')) le--;
+        if (le > link_start && b->nlinks < BR_MAXLINKS) {
+            Link *L = &b->links[b->nlinks++];
+            L->start = link_start;
+            L->end = le;
+            snprintf(L->href, sizeof(L->href), "%s", pending_href);
+        }
+    }
     while (o > 0 && out[o - 1] == '\n') o--;
     out[o] = 0;
     b->textlen = o;
@@ -183,6 +256,7 @@ static void set_page(Browser *b, const char *src, int len) {
 static void show_message(Browser *b, const char *msg) {
     set_page(b, msg, (int)strlen(msg));
     b->scroll = 0;
+    b->focus_link = -1;
 }
 
 static void browser_fetch_thread(void *arg) {
@@ -217,8 +291,10 @@ static void browser_load(Browser *b, const char *url_in, int push_hist) {
     snprintf(b->input, sizeof(b->input), "%s", url);
     b->len = (int)strlen(b->input);
     b->editing = 0;
+    b->select_all = 0;
     b->scroll = 0;
     b->status_err = 0;
+    b->focus_link = -1;
 
     if (starts_with(url, "airlink:home")) {
         set_page(b, HOME_PAGE, (int)strlen(HOME_PAGE));
@@ -319,9 +395,68 @@ static void browser_destroy(void *st) {
     free(b);
 }
 
+static int link_at(Browser *b, int pos) {
+    for (int i = 0; i < b->nlinks; i++) {
+        if (pos >= b->links[i].start && pos < b->links[i].end) return i;
+    }
+    return -1;
+}
+
+static void resolve_href(const char *base, const char *href, char *out, size_t outn) {
+    out[0] = 0;
+    if (!href || !href[0]) return;
+    if (!strncmp(href, "http://", 7) || !strncmp(href, "https://", 8) || !strncmp(href, "airlink:", 8)) {
+        snprintf(out, outn, "%s", href);
+        return;
+    }
+    if (href[0] == '#') { snprintf(out, outn, "%s", base); return; }
+    if (!strncmp(base, "http://", 7)) {
+        const char *h = base + 7;
+        const char *slash = strchr(h, '/');
+        int hl = slash ? (int)(slash - h) : (int)strlen(h);
+        if (hl > 255) hl = 255;
+        char host[256];
+        memcpy(host, h, (size_t)hl);
+        host[hl] = 0;
+        if (href[0] == '/') {
+            snprintf(out, outn, "http://%s%s", host, href);
+            return;
+        }
+        const char *last = strrchr(h, '/');
+        if (slash && last && last >= slash) {
+            int dl = (int)(last - base);
+            if (dl > 400) dl = 400;
+            char dir[512];
+            memcpy(dir, base, (size_t)dl);
+            dir[dl] = 0;
+            snprintf(out, outn, "%s/%s", dir, href);
+            return;
+        }
+        snprintf(out, outn, "http://%s/%s", host, href);
+        return;
+    }
+    if (href[0] == '/') { snprintf(out, outn, "%s", href); return; }
+    const char *home = getenv("HOME");
+    if (!home) home = "/home/airlink";
+    if (!strncmp(base, "airlink:", 8) || !strchr(base, '/')) {
+        snprintf(out, outn, "%s/%s", home, href);
+        return;
+    }
+    char basecopy[512];
+    snprintf(basecopy, sizeof(basecopy), "%s", base);
+    char *slash = strrchr(basecopy, '/');
+    if (slash) {
+        *slash = 0;
+        snprintf(out, outn, "%s/%s", basecopy, href);
+    } else {
+        snprintf(out, outn, "%s/%s", home, href);
+    }
+}
+
 /* wrap and draw page text; returns total visual lines */
 static int render_page(Browser *b, Cv *c, int px, int py, int maxw, int rows, int scroll, int draw) {
     int lh = 21;
+    if (draw) b->hot_n = 0;
     int idx = 0, n = b->textlen;
     int i = 0;
     while (i < n) {
@@ -336,6 +471,7 @@ static int render_page(Browser *b, Cv *c, int px, int py, int maxw, int rows, in
             while (p < ee && b->text[p] == ' ') p++;
             if (p >= ee) break;
             char line[1200];
+            int srcmap[1200];
             int ll = 0;
             while (p < ee) {
                 int ws = p;
@@ -351,14 +487,39 @@ static int render_page(Browser *b, Cv *c, int px, int py, int maxw, int rows, in
                     while (wl > 1 && text_w(F_SANS, 14, word) > maxw) word[--wl] = 0;
                 }
                 if (ll + (ll ? 1 : 0) + wl >= (int)sizeof(line) - 1) break;
-                if (ll) line[ll++] = ' ';
+                if (ll) { srcmap[ll] = ws; line[ll++] = ' '; }
+                for (int k = 0; k < wl; k++) srcmap[ll + k] = ws + k;
                 memcpy(line + ll, word, (size_t)wl);
                 ll += wl;
                 while (p < ee && b->text[p] == ' ') p++;
             }
             line[ll] = 0;
             if (draw && idx >= scroll && idx < scroll + rows) {
-                text(c, F_SANS, 14, px, py + (idx - scroll) * lh, 0xFF1D1D1F, line);
+                int ly = py + (idx - scroll) * lh;
+                int col = 0, xoff = 0;
+                while (col < ll) {
+                    int li = link_at(b, srcmap[col]);
+                    int cstart = col;
+                    while (col < ll && link_at(b, srcmap[col]) == li) col++;
+                    int clen = col - cstart;
+                    if (clen > 1150) clen = 1150;
+                    char seg[1200];
+                    memcpy(seg, line + cstart, (size_t)clen);
+                    seg[clen] = 0;
+                    uint32_t fg = li >= 0 ? 0xFF0A6FD8 : 0xFF1D1D1F;
+                    int sw = text_w(F_SANS, 14, seg);
+                    if (li >= 0 && li == b->focus_link)
+                        rrect(c, (float)(px + xoff - 2), (float)(ly - 1), (float)(sw + 4), 21, 4, rgba(10, 132, 255, 40));
+                    text(c, F_SANS, 14, px + xoff, ly, fg, seg);
+                    if (li >= 0) {
+                        rect(c, px + xoff, ly + 16, sw, 1, fg);
+                        if (b->hot_n < BR_MAXHOT) {
+                            BrHot *h = &b->hotlinks[b->hot_n++];
+                            h->x = px + xoff; h->y = ly - 2; h->w = sw; h->h = lh; h->link = li;
+                        }
+                    }
+                    xoff += sw;
+                }
             }
             idx++;
         }
@@ -497,6 +658,17 @@ static void browser_click(void *st, int mx, int my) {
         b->len = (int)strlen(b->input);
         return;
     }
+    for (int i = 0; i < b->hot_n; i++) {
+        BrHot *h = &b->hotlinks[i];
+        if (hit(mx, my, h->x, h->y, h->w, h->h)) {
+            if (h->link >= 0 && h->link < b->nlinks) {
+                char resolved[512];
+                resolve_href(b->url, b->links[h->link].href, resolved, sizeof(resolved));
+                if (resolved[0]) browser_load(b, resolved, 1);
+            }
+            return;
+        }
+    }
     b->editing = 0;
 }
 
@@ -507,6 +679,7 @@ static void browser_key(void *st, KeyEv e, int ctrl, int shift) {
     if (ctrl && (e.ch == 'l' || e.ch == 'L')) {
         b->editing = 1;
         b->select_all = 1;
+        b->focus_link = -1;
         snprintf(b->input, sizeof(b->input), "%s", b->url);
         b->len = (int)strlen(b->input);
         return;
@@ -533,7 +706,29 @@ static void browser_key(void *st, KeyEv e, int ctrl, int shift) {
     else if (e.key == ALK_PGDN) b->scroll += b->vis_rows;
     else if (e.key == ALK_HOME) b->scroll = 0;
     else if (e.key == ALK_END) b->scroll += 1000000;
-    else if (e.key == ALK_ENTER) { b->editing = 1; b->select_all = 1; snprintf(b->input, sizeof(b->input), "%s", b->url); b->len = (int)strlen(b->input); }
+    else if (e.key == ALK_TAB && b->nlinks > 0) {
+        if (shift) b->focus_link = (b->focus_link <= 0 ? b->nlinks : b->focus_link) - 1;
+        else b->focus_link = (b->focus_link + 1) % b->nlinks;
+        b->status_err = 0;
+        snprintf(b->status, sizeof(b->status), "Link: %s  (Enter opens it)", b->links[b->focus_link].href);
+        return;
+    }
+    else if (e.key == ALK_ESCAPE) {
+        b->focus_link = -1;
+        return;
+    }
+    else if (e.key == ALK_ENTER) {
+        if (b->focus_link >= 0 && b->focus_link < b->nlinks) {
+            char resolved[512];
+            resolve_href(b->url, b->links[b->focus_link].href, resolved, sizeof(resolved));
+            if (resolved[0]) browser_load(b, resolved, 1);
+            return;
+        }
+        b->editing = 1;
+        b->select_all = 1;
+        snprintf(b->input, sizeof(b->input), "%s", b->url);
+        b->len = (int)strlen(b->input);
+    }
 }
 
 static void browser_scroll(void *st, int delta) {

@@ -22,16 +22,22 @@ typedef struct {
     char pw_msg[128];
     long long pw_msg_at;
     int pw_ok;
+    /* keyboard tab */
+    int kb_test, kb_step, kb_detected;
+    int kb_press[8];
+    int kb_btn[8][4];
+    int kb_auto[4];
 } Settings;
 
-#define NTABS 6
-static const char *tab_names[NTABS] = { "Display", "Sound", "Network", "Graphics", "Users", "About" };
+#define NTABS 7
+static const char *tab_names[NTABS] = { "Display", "Sound", "Network", "Graphics", "Users", "Keyboard", "About" };
 static Img *tab_icons[NTABS];
 
 static void *settings_create(void) {
     Settings *s = (Settings *)calloc(1, sizeof(Settings));
     tab_icons[0] = ICO[ICO_DISPLAY]; tab_icons[1] = ICO[ICO_AUDIO]; tab_icons[2] = ICO[ICO_NET];
-    tab_icons[3] = ICO[ICO_GPU]; tab_icons[4] = NULL; tab_icons[5] = NULL;
+    tab_icons[3] = ICO[ICO_GPU]; tab_icons[4] = NULL; tab_icons[5] = NULL; tab_icons[6] = NULL;
+    s->kb_detected = -1;
     return s;
 }
 static void settings_destroy(void *st) { free(st); }
@@ -273,7 +279,12 @@ static void settings_change_pw(Settings *s) {
             for (int i = 0; i < ll; i++) {
                 if (p[i] == ':') { colons++; if (colons == 5) { cut = i; break; } }
             }
-            o += snprintf(out + o, sizeof(out) - (size_t)o, "%.*s:%s:%s", cut, p, salt, hash);
+            int cp = cut;
+            if (cp > (int)sizeof(out) - o - 100) cp = (int)sizeof(out) - o - 100;
+            if (cp < 0) cp = 0;
+            memcpy(out + o, p, (size_t)cp);
+            o += cp;
+            o += snprintf(out + o, sizeof(out) - (size_t)o, ":%s:%s", salt, hash);
         } else {
             memcpy(out + o, p, (size_t)ll); o += ll;
         }
@@ -286,6 +297,83 @@ static void settings_change_pw(Settings *s) {
     snprintf(s->pw_msg, sizeof(s->pw_msg), "Password updated.");
     s->flen[0] = s->flen[1] = s->flen[2] = 0;
     s->f_cur[0] = s->f_new[0] = s->f_cfm[0] = 0;
+}
+
+static void draw_keyboard(Cv *c, Settings *s, int x, int y, int w, int h) {
+    (void)h;
+    int cur = input_layout_id();
+    text(c, F_BOLD, 20, x, y, C_TEXT, "Keyboard");
+    text(c, F_SANS, 13, x, y + 30, C_MUTED, "Choose your keyboard layout. The system saves it and uses it at sign-in.");
+    char line[128];
+    snprintf(line, sizeof(line), "Current layout: %s", input_layout_name(cur));
+    text(c, F_SANS, 12, x, y + 52, C_ACCENT_HI, line);
+    int yy = y + 80;
+
+    /* auto-detect card */
+    int cardh = 148;
+    rrect(c, (float)x, (float)yy, (float)w, (float)cardh, 12, C_SURFACE2);
+    rrect_line(c, x + 0.5f, yy + 0.5f, (float)w - 1, (float)cardh - 1, 12, 1, rgba(255, 255, 255, 14));
+    text(c, F_BOLD, 15, x + 16, yy + 12, C_TEXT, "Auto keyboard setup");
+    if (s->kb_test) {
+        int n = input_detect_count();
+        int cp = input_detect_char(s->kb_step);
+        char prompt[128], prog[64];
+        if (cp >= 'a' && cp <= 'z') snprintf(prompt, sizeof(prompt), "Press the key with the letter %c", cp - 32);
+        else if (cp == ';') snprintf(prompt, sizeof(prompt), "Press the key with the ; symbol (semicolon)");
+        else if (cp == '~') snprintf(prompt, sizeof(prompt), "Press the key with the ~ symbol (tilde)");
+        else snprintf(prompt, sizeof(prompt), "Press the key with the %c symbol", cp);
+        text(c, F_BOLD, 16, x + 16, yy + 42, C_TEXT, prompt);
+        snprintf(prog, sizeof(prog), "Key %d of %d", s->kb_step + 1, n);
+        text(c, F_SANS, 12, x + 16, yy + 72, C_MUTED, prog);
+        text(c, F_SANS, 12, x + 16, yy + 96, C_DIM, "Press and release the key. Hold Shift if the symbol needs it.");
+        text(c, F_SANS, 12, x + 16, yy + 118, C_DIM, "Backspace  undo     Esc  cancel");
+        /* key cap preview */
+        int kx = x + w - 78, ky = yy + 44;
+        rrect(c, (float)kx, (float)ky, 60, 60, 12, rgba(0, 0, 0, 80));
+        rrect_line(c, kx + 0.5f, ky + 0.5f, 59, 59, 12, 1.5f, C_ACCENT);
+        char cap[8];
+        if (cp >= 'a' && cp <= 'z') { cap[0] = (char)(cp - 32); cap[1] = 0; }
+        else { cap[0] = (char)cp; cap[1] = 0; }
+        int tw = text_w(F_BOLD, 26, cap);
+        text(c, F_BOLD, 26, kx + (60 - tw) / 2, ky + 15, C_TEXT, cap);
+    } else {
+        text(c, F_SANS, 13, x + 16, yy + 40, C_TEXT, "Press 7 keys. The system finds your layout and selects it for you.");
+        text(c, F_SANS, 12, x + 16, yy + 60, C_MUTED, "You can also pick a layout from the list below.");
+        int bx = x + 16, by = yy + 90, bw = 190, bh = 38;
+        s->kb_auto[0] = bx; s->kb_auto[1] = by; s->kb_auto[2] = bw; s->kb_auto[3] = bh;
+        int hov = hit(mouse_x, mouse_y, bx, by, bw, bh);
+        rrect(c, (float)bx, (float)by, (float)bw, (float)bh, 10, hov ? C_ACCENT_HI : C_ACCENT);
+        text_center(c, F_BOLD, 13, bx + bw / 2, by + 10, C_WHITE, "Auto-detect layout");
+        if (s->kb_detected >= 0) {
+            char det[160];
+            snprintf(det, sizeof(det), "Detected: %s", input_layout_name(s->kb_detected));
+            text_ell(c, F_BOLD, 13, bx + bw + 14, by + 10, C_GREEN, det, w - bw - 46);
+        }
+    }
+    yy += cardh + 18;
+
+    /* layout list */
+    text(c, F_BOLD, 14, x, yy, C_TEXT, "Available layouts  (Up / Down to change)");
+    yy += 26;
+    int cnt = input_layout_count();
+    int colw = (w - 10) / 2;
+    if (colw > 240) colw = 240;
+    int btnh = 40;
+    for (int i = 0; i < cnt && i < 8; i++) {
+        int col = i % 2, rowi = i / 2;
+        int bx = x + col * (colw + 10), by = yy + rowi * (btnh + 8);
+        s->kb_btn[i][0] = bx; s->kb_btn[i][1] = by; s->kb_btn[i][2] = colw; s->kb_btn[i][3] = btnh;
+        int sel = i == cur;
+        int hov = hit(mouse_x, mouse_y, bx, by, colw, btnh);
+        rrect(c, (float)bx, (float)by, (float)colw, (float)btnh, 10, sel ? rgba(10, 132, 255, 50) : (hov ? C_SURFACE3 : C_SURFACE2));
+        if (sel) rrect_line(c, bx + 0.5f, by + 0.5f, (float)colw - 1, (float)btnh - 1, 10, 1.5f, C_ACCENT);
+        text(c, sel ? F_BOLD : F_SANS, 13, bx + 12, by + 11, sel ? C_TEXT : C_MUTED, input_layout_name(i));
+        if (sel) text_right(c, F_SANS, 11, bx + colw - 10, by + 13, C_ACCENT_HI, "In use");
+    }
+    int rows = (cnt + 1) / 2;
+    int ty = yy + rows * (btnh + 8) + 12;
+    if (ty + 20 < y + 520)
+        text(c, F_SANS, 12, x, ty, C_DIM, "Tip: at the sign-in screen, press F2 or click the keyboard badge to change layout.");
 }
 
 static void draw_about(Cv *c, int x, int y, int w, int h) {
@@ -356,7 +444,8 @@ static void settings_draw(void *st, Cv *c, int x, int y, int w, int h, int focus
     case 2: draw_network(c, s, cx, cy, cw, ch); break;
     case 3: draw_graphics(c, cx, cy, cw, ch); break;
     case 4: draw_users(c, s, cx, cy, cw, ch); break;
-    case 5: draw_about(c, cx, cy, cw, ch); break;
+    case 5: draw_keyboard(c, s, cx, cy, cw, ch); break;
+    case 6: draw_about(c, cx, cy, cw, ch); break;
     }
 }
 
@@ -367,6 +456,18 @@ static void settings_click(void *st, int mx, int my) {
         if (i >= 0 && i < NTABS && (my - s->tab_y) % 46 <= s->tab_h) {
             if (i != s->tab) { s->tab = i; s->dragging = 0; s->focus_field = 0; }
             return;
+        }
+    }
+    if (s->tab == 5) {
+        if (!s->kb_test && hit(mx, my, s->kb_auto[0], s->kb_auto[1], s->kb_auto[2], s->kb_auto[3])) {
+            s->kb_test = 1; s->kb_step = 0; s->kb_detected = -1;
+            return;
+        }
+        for (int i = 0; i < input_layout_count() && i < 8; i++) {
+            if (hit(mx, my, s->kb_btn[i][0], s->kb_btn[i][1], s->kb_btn[i][2], s->kb_btn[i][3])) {
+                input_set_layout(i); s->kb_detected = -1;
+                return;
+            }
         }
     }
     if (s->tab == 4) {
@@ -414,6 +515,34 @@ static void settings_key(void *st, KeyEv e, int ctrl, int shift) {
         if (e.key == ALK_TAB) { s->focus_field = (s->focus_field % 3) + 1; return; }
         if (e.key == ALK_ESCAPE) { s->focus_field = 0; return; }
         return;
+    }
+    if (s->tab == 5) {
+        if (s->kb_test) {
+            if (e.key == ALK_ESCAPE) { s->kb_test = 0; s->kb_step = 0; return; }
+            if (e.key == ALK_BACKSPACE) { if (s->kb_step > 0) s->kb_step--; return; }
+            if (e.raw > 0) {
+                int n = input_detect_count();
+                if (s->kb_step < n && s->kb_step < 8) s->kb_press[s->kb_step] = e.raw;
+                s->kb_step++;
+                if (s->kb_step >= n) {
+                    int id = input_detect_layout(s->kb_press, n);
+                    input_set_layout(id);
+                    s->kb_detected = id; s->kb_test = 0; s->kb_step = 0;
+                }
+            }
+            return;
+        }
+        if (e.key == ALK_ENTER) { s->kb_test = 1; s->kb_step = 0; s->kb_detected = -1; return; }
+        if (e.key == ALK_UP) {
+            int id = input_layout_id() - 1;
+            if (id < 0) id = input_layout_count() - 1;
+            input_set_layout(id); s->kb_detected = -1; return;
+        }
+        if (e.key == ALK_DOWN) {
+            int id = input_layout_id() + 1;
+            if (id >= input_layout_count()) id = 0;
+            input_set_layout(id); s->kb_detected = -1; return;
+        }
     }
     if (s->tab == 4 && e.key == ALK_TAB) { s->focus_field = 1; return; }
     if (s->tab == 4 && (e.key == ALK_ENTER)) { settings_change_pw(s); return; }

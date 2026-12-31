@@ -851,7 +851,7 @@ static void execute_core(Term *t, const char *line) {
             t_printf(t, "  no disk detected\n");
         }
         t_printf(t, "To flash to a USB drive from another computer:\n");
-        t_printf(t, "  python3 tools/install.py out/airlinkos-1.1-x86_64.iso\n");
+        t_printf(t, "  python3 tools/install.py out/airlinkos-1.2-x86_64.iso\n");
         t_printf(t, "Files you create are saved to disk and persist across reboots.\n");
     } else if (!strcmp(cmd, "cp")) {
         cmd_cp(t, argc, argv, 0);
@@ -1142,8 +1142,12 @@ static void term_key(void *st, KeyEv e, int ctrl, int shift) {
         }
         if (count == 1) {
             int keep = (int)(word - t->input);
+            int pre = keep + (lastslash ? (int)(lastslash - word + 1) : 0);
             char newin[512];
-            snprintf(newin, sizeof(newin), "%.*s%s", keep + (lastslash ? (int)(lastslash - word + 1) : 0), t->input, match);
+            if (pre > 490) pre = 490;
+            memcpy(newin, t->input, (size_t)pre);
+            newin[pre] = 0;
+            strncat(newin, match, sizeof(newin) - strlen(newin) - 1);
             char fp[1024]; kfs_normalize(t->cwd, newin, fp, sizeof(fp));
             int isdir = 0;
             if (kfs_stat(fp, &isdir, NULL) == 0 && isdir) strncat(newin, "/", sizeof(newin) - strlen(newin) - 1);

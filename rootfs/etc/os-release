@@ -1,8 +1,8 @@
 NAME="Airlink OS"
-VERSION="1.1 (Nova)"
+VERSION="1.2 (Nova)"
 ID=airlinkos
 ID_LIKE=airlinkos
-PRETTY_NAME="Airlink OS 1.1 (Nova)"
+PRETTY_NAME="Airlink OS 1.2 (Nova)"
 VERSION_ID="1.0"
 HOME_URL="https://github.com/airlinklabs/airlinkos"
 ARCH=x86_64
